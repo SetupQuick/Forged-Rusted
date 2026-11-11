@@ -262,10 +262,22 @@ namespace Networking
                 _grappleSendTicks--;
             }
 
+            Vector2 move = _moveAction.ReadValue<Vector2>();
+
+            // Command-line test bot (-bot / -observe) drives the player.
+            if (Game.TestBot.Active)
+            {
+                move = Game.TestBot.Move;
+
+                if (Game.TestBot.JumpHeld) buttons |= PlayerInputButtons.JumpHeld;
+                if (Game.TestBot.Sprint) buttons |= PlayerInputButtons.Sprint;
+                if (Game.TestBot.Crouch) buttons |= PlayerInputButtons.Crouch;
+            }
+
             return new PlayerInputMessage(
                 networkId,
                 inputSequence,
-                _moveAction.ReadValue<Vector2>(),
+                move,
                 _yaw,
                 buttons,
                 _pitch);
@@ -294,21 +306,33 @@ namespace Networking
                     _grappleSendTicks = 3;
             }
 
-            Vector2 look =
-                _lookAction.ReadValue<Vector2>();
+            if (Game.TestBot.Active)
+            {
+                if (Game.TestBot.JumpPressed)
+                    _jumpSendTicks = 3;
 
-            float sensitivity =
-                mouseSensitivity *
-                SensitivityMultiplier;
+                float? observerYaw = Game.TestBot.ObserverYaw(transform);
+                _yaw = observerYaw ?? _yaw + Game.TestBot.YawSpeed * Time.deltaTime;
+                _pitch = Game.TestBot.Pitch;
+            }
+            else
+            {
+                Vector2 look =
+                    _lookAction.ReadValue<Vector2>();
 
-            _yaw +=
-                look.x *
-                sensitivity;
+                float sensitivity =
+                    mouseSensitivity *
+                    SensitivityMultiplier;
 
-            _pitch -=
-                look.y *
-                sensitivity *
-                (InvertY ? -1f : 1f);
+                _yaw +=
+                    look.x *
+                    sensitivity;
+
+                _pitch -=
+                    look.y *
+                    sensitivity *
+                    (InvertY ? -1f : 1f);
+            }
 
             _pitch =
                 Mathf.Clamp(

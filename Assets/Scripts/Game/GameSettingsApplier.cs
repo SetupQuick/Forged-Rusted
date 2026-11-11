@@ -67,6 +67,9 @@ namespace Game
             if (Application.isEditor && _screenApplied)
                 return; // the editor's game view ignores most of this
 
+            if (TestBot.Active)
+                return; // test bots keep the window size from the command line
+
             FullScreenMode mode =
                 GameSettings.DisplayMode == DisplayMode.Fullscreen ? FullScreenMode.ExclusiveFullScreen :
                 GameSettings.DisplayMode == DisplayMode.Borderless ? FullScreenMode.FullScreenWindow :

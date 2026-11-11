@@ -521,6 +521,10 @@ namespace Items
 
         private void HandleHotbarInput()
         {
+            // Command-line test bot (-bot) switches items by itself.
+            if (Game.TestBot.Active && Game.TestBot.WantedSlot >= 0 && Game.TestBot.WantedSlot != SelectedSlot)
+                SelectSlot(Game.TestBot.WantedSlot);
+
             Keyboard keyboard = Keyboard.current;
 
             // Q drops one of the held item, Ctrl+Q the whole stack.
