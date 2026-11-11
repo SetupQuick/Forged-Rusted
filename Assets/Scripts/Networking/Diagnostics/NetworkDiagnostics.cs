@@ -108,7 +108,7 @@ namespace Networking
                     _correctionLogThreshold)
             {
                 Debug.Log(
-                    $"Reconciliation before restore: " +
+                    $"Reconciliation correction: " +
                     $"ack={acknowledgedInput}, " +
                     $"correction=" +
                     $"{LatestCorrectionDistance:F4} m.");

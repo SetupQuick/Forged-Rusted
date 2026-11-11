@@ -139,7 +139,7 @@ namespace Networking
 
             GUILayout.Space(4f);
             GUILayout.Label(
-                "Pre-restore correction history",
+                "Correction history (after replay)",
                 _labelStyle);
 
             Rect graph = GUILayoutUtility.GetRect(

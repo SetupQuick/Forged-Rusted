@@ -320,19 +320,6 @@ namespace Networking
             CharacterMotorState predictedState =
                 _predictedMotor.CaptureState();
 
-            float correctionDistance =
-                Vector3.Distance(
-                    predictedState.Position,
-                    state.Position);
-
-            NetworkDiagnostics diagnostics =
-                NetworkRuntime.Current?.
-                    Diagnostics;
-
-            diagnostics?.ReportReconciliation(
-                acknowledgedInput,
-                correctionDistance);
-
             /*
              * The authoritative server state already includes
              * every input up to and including acknowledgedInput.
@@ -358,6 +345,22 @@ namespace Networking
                     _pendingInputs[index],
                     NetworkTime.TickDelta);
             }
+
+            /*
+             * The correction is how far the replayed prediction moved
+             * from where it was. (Comparing the prediction with the
+             * server state directly would count the not yet
+             * acknowledged inputs as error: about speed x pending
+             * ticks, even when client and server agree exactly.)
+             */
+            float correctionDistance =
+                Vector3.Distance(
+                    predictedState.Position,
+                    _predictedMotor.CaptureState().Position);
+
+            NetworkRuntime.Current?.Diagnostics?.ReportReconciliation(
+                acknowledgedInput,
+                correctionDistance);
 
             ReportPendingInputCount();
         }
