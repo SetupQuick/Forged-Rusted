@@ -182,7 +182,13 @@ namespace Networking
             // Let go of a grappling hook (it would pull back to the old spot).
             MovementAbilityState abilities = state.AbilityState;
             abilities.Grappling = false;
-            motor.RestoreState(new CharacterMotorState(feet, state.Rotation, 0f, state.ControllerHeight, abilities));
+
+            // The motor's position is the middle of the capsule, not the
+            // feet: placing it at the feet put the lower half of the body
+            // inside the ground, and the player fell through the world
+            // after respawning.
+            Vector3 position = feet + Vector3.up * motor.PivotAboveFeet;
+            motor.RestoreState(new CharacterMotorState(position, state.Rotation, 0f, state.ControllerHeight, abilities));
         }
 
         public Vector3 SpawnPoint =>

@@ -164,6 +164,14 @@ namespace Networking
             _controller != null &&
             _controller.enabled;
 
+        /// <summary>
+        /// How far the transform (the motor's position) is above the soles
+        /// of the feet when standing: the capsule is centred on it, so
+        /// about half the player's height.
+        /// </summary>
+        public float PivotAboveFeet =>
+            _standingHeight * 0.5f - _standingCenter.y;
+
         public bool IsCrouching =>
             CrouchAmount > 0.01f;
 
