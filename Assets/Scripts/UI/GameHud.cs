@@ -163,7 +163,8 @@ namespace GameUI
             // Bottom right, clear of the hotbar in the middle.
             TextMeshProUGUI hint = UiBuilder.Text("Hint", root, 16, TextAlignmentOptions.BottomRight, new Color(1, 1, 1, 0.55f));
             UiBuilder.Place(hint.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 12), new Vector2(560, 44));
-            hint.text = "LMB break/attack   RMB place/eat   Q drop   1-9 hotbar   Tab inventory   K skills   J quests";
+            _hint = hint;
+            UpdateHint();
 
             _damageFlash = UiBuilder.Image("Damage", root, new Color(0.8f, 0.05f, 0.05f, 0f));
             UiBuilder.Stretch(_damageFlash.rectTransform);
@@ -186,6 +187,7 @@ namespace GameUI
 
             inventory.Container.Changed += RefreshHotbar;
             inventory.SelectedSlotChanged += OnSelectedSlotChanged;
+            inventory.WeaponsDrawnChanged += OnWeaponsDrawnChanged;
 
             RefreshHotbar();
             OnSelectedSlotChanged(inventory.SelectedSlot);
@@ -200,7 +202,67 @@ namespace GameUI
                 _inventory.Container.Changed -= RefreshHotbar;
 
             _inventory.SelectedSlotChanged -= OnSelectedSlotChanged;
+            _inventory.WeaponsDrawnChanged -= OnWeaponsDrawnChanged;
             _inventory = null;
+        }
+
+        private TextMeshProUGUI _hint;
+        private readonly List<ItemSlotUI> _weaponSlots = new List<ItemSlotUI>();
+
+        private void UpdateHint()
+        {
+            if (_hint == null)
+                return;
+
+            _hint.text = _inventory != null && _inventory.WeaponsDrawn
+                ? "LMB right hand   RMB left hand   X put weapons away   1-9 hotbar   Tab inventory   K skills   J quests"
+                : "LMB break/attack   RMB place/eat   X draw weapons   Q drop   1-9 hotbar   Tab inventory   K skills   J quests";
+        }
+
+        private void OnWeaponsDrawnChanged(bool drawn)
+        {
+            OnSelectedSlotChanged(_inventory.SelectedSlot);
+            UpdateHint();
+        }
+
+        /// <summary>The two weapon slots left of the hotbar (lit while weapons are drawn).</summary>
+        private void BuildWeaponSlots(RectTransform root, float hotbarWidth)
+        {
+            foreach (ItemSlotUI slot in _weaponSlots)
+                if (slot != null)
+                    Destroy(slot.transform.parent.gameObject);
+            _weaponSlots.Clear();
+
+            if (_inventory.Container.Count <= Gameplay.InventoryLayout.OffHandSlot)
+                return;
+
+            float width = 2f * HotbarSlotSize + HotbarSpacing + 16f;
+            Image box = UiBuilder.Image("Weapons", root, UiBuilder.PanelColor);
+            UiBuilder.Place(box.rectTransform, new Vector2(0.5f, 0f), new Vector2(1f, 0f), new Vector2(-hotbarWidth * 0.5f - 14f, 20), new Vector2(width, HotbarSlotSize + 16));
+
+            var layout = box.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = HotbarSpacing;
+            layout.padding = new RectOffset(8, 8, 8, 8);
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = false;
+            layout.childControlHeight = false;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            foreach (int index in new[] { Gameplay.InventoryLayout.OffHandSlot, Gameplay.InventoryLayout.MainHandSlot })
+            {
+                ItemSlotUI slot = ItemSlotUI.Create(box.rectTransform, index, HotbarSlotSize, interactive: false);
+                slot.SetPlaceholder(index == Gameplay.InventoryLayout.MainHandSlot ? "R" : "L");
+                _weaponSlots.Add(slot);
+            }
+
+            TextMeshProUGUI key = UiBuilder.Text("Key", box.rectTransform, 14, TextAlignmentOptions.TopLeft, new Color(1, 1, 1, 0.5f));
+            var element = key.gameObject.AddComponent<LayoutElement>();
+            element.ignoreLayout = true;
+            UiBuilder.Stretch(key.rectTransform);
+            key.rectTransform.offsetMin = new Vector2(12, 4);
+            key.rectTransform.offsetMax = new Vector2(-4, -10);
+            key.text = "X";
         }
 
         private void BuildHotbar(RectTransform root)
@@ -240,6 +302,8 @@ namespace GameUI
 
                 _hotbarSlots.Add(slot);
             }
+
+            BuildWeaponSlots(root, width + 16f);
         }
 
         private void RefreshHotbar()
@@ -250,21 +314,43 @@ namespace GameUI
             for (int i = 0; i < _hotbarSlots.Count; i++)
                 _hotbarSlots[i].SetStack(_inventory.Container[i]);
 
+            foreach (ItemSlotUI slot in _weaponSlots)
+                slot.SetStack(_inventory.Container[slot.SlotIndex]);
+
             ShowSelectedName();
         }
 
         private void OnSelectedSlotChanged(int index)
         {
+            bool drawn = _inventory != null && _inventory.WeaponsDrawn;
+
             for (int i = 0; i < _hotbarSlots.Count; i++)
-                _hotbarSlots[i].SetSelected(i == index);
+                _hotbarSlots[i].SetSelected(!drawn && i == index);
+
+            foreach (ItemSlotUI slot in _weaponSlots)
+                slot.SetSelected(drawn);
 
             ShowSelectedName();
+            UpdateHint();
         }
 
         private void ShowSelectedName()
         {
-            ItemStack stack = _inventory.SelectedStack;
-            string text = stack.IsEmpty ? string.Empty : stack.Item.DisplayName;
+            string text;
+
+            if (_inventory.WeaponsDrawn)
+            {
+                ItemStack right = _inventory.MainHandStack, left = _inventory.OffHandStack;
+                text = right.IsEmpty && left.IsEmpty ? "Fists"
+                    : left.IsEmpty ? right.Item.DisplayName
+                    : right.IsEmpty ? left.Item.DisplayName
+                    : $"{left.Item.DisplayName}  +  {right.Item.DisplayName}";
+            }
+            else
+            {
+                ItemStack stack = _inventory.SelectedStack;
+                text = stack.IsEmpty ? string.Empty : stack.Item.DisplayName;
+            }
 
             if (_itemName.text != text)
             {

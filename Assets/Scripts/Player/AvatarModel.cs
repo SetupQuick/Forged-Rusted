@@ -54,38 +54,74 @@ namespace Networking
             };
         }
 
+        /// <summary>Colours of the armor worn (null = that piece not worn).</summary>
+        public struct ArmorColors
+        {
+            public Color32? Helmet, Chestplate, Leggings, Boots;
+
+            public bool SameAs(ArmorColors other) =>
+                Same(Helmet, other.Helmet) && Same(Chestplate, other.Chestplate) &&
+                Same(Leggings, other.Leggings) && Same(Boots, other.Boots);
+
+            private static bool Same(Color32? a, Color32? b) =>
+                a.HasValue == b.HasValue &&
+                (!a.HasValue || (a.Value.r == b.Value.r && a.Value.g == b.Value.g && a.Value.b == b.Value.b));
+        }
+
+        // Plate: the armor colour, a darker trim and a lighter highlight.
+        private static Color32 Trim(Color32 c) => Scale(c, 0.68f);
+        private static Color32 Shine(Color32 c) =>
+            new Color32((byte)Mathf.Min(255, c.r * 1.18f + 12), (byte)Mathf.Min(255, c.g * 1.18f + 12), (byte)Mathf.Min(255, c.b * 1.18f + 12), 255);
+
         // Each part is a small voxel grid; pivots are where the part
         // rotates (hip, shoulder, neck).
 
-        /// <summary>Upper leg; pivot at the hip.</summary>
-        public static ChunkMeshData Thigh(Palette p)
+        /// <summary>Upper leg; pivot at the hip. Leggings plate it, with a knee guard.</summary>
+        public static ChunkMeshData Thigh(Palette p, ArmorColors armor = default)
         {
             var g = new Grid(3, ThighLength, 3);
             for (int y = 0; y < ThighLength; y++)
             for (int x = 0; x < 3; x++)
             for (int z = 0; z < 3; z++)
-                g.Set(x, y, z, p.Trousers);
+            {
+                Color32 c = p.Trousers;
+                if (armor.Leggings.HasValue)
+                {
+                    Color32 plate = armor.Leggings.Value;
+                    c = y == 0 && z == 2 ? Shine(plate) : y == ThighLength - 1 ? Trim(plate) : plate;
+                }
+
+                g.Set(x, y, z, c);
+            }
 
             return g.Build(new Vector3(1.5f, ThighLength, 1.5f));
         }
 
         /// <summary>Lower leg with boot; pivot at the knee.</summary>
-        public static ChunkMeshData Shin(Palette p)
+        public static ChunkMeshData Shin(Palette p, ArmorColors armor = default)
         {
+            Color32 boot = armor.Boots ?? p.Boots;
+            Color32 leg = armor.Leggings ?? p.Trousers;
+
             var g = new Grid(3, ShinLength, 4);
             for (int y = 0; y < ShinLength; y++)
             for (int x = 0; x < 3; x++)
             for (int z = 0; z < 3; z++)
-                g.Set(x, y, z, y < 3 ? p.Boots : p.Trousers);
+            {
+                Color32 c = y < 3 ? boot : leg;
+                if (armor.Boots.HasValue && y == 2)
+                    c = Trim(boot); // boot cuff
+                g.Set(x, y, z, c);
+            }
 
             // Boot toe sticks out a little at the front.
             for (int x = 0; x < 3; x++)
-                g.Set(x, 0, 3, p.Boots);
+                g.Set(x, 0, 3, armor.Boots.HasValue ? Shine(boot) : boot);
 
             return g.Build(new Vector3(1.5f, ShinLength, 1.5f));
         }
 
-        public static ChunkMeshData Torso(Palette p)
+        public static ChunkMeshData Torso(Palette p, ArmorColors armor = default)
         {
             var g = new Grid(6, TorsoHeight, 3);
             for (int y = 0; y < TorsoHeight; y++)
@@ -94,6 +130,14 @@ namespace Networking
             {
                 Color32 c = p.Shirt;
                 if (y == 0) c = (x == 2 || x == 3) && z == 2 ? p.Buckle : p.Belt;
+                else if (armor.Chestplate.HasValue)
+                {
+                    // Breastplate: ridge down the middle, trim at the edges.
+                    Color32 plate = armor.Chestplate.Value;
+                    bool edge = y == 1 || y == TorsoHeight - 1 || x == 0 || x == 5;
+                    bool ridge = z == 2 && (x == 2 || x == 3) && y > 1 && y < TorsoHeight - 1;
+                    c = ridge ? Shine(plate) : edge ? Trim(plate) : plate;
+                }
                 else if (y == TorsoHeight - 1 && z == 2 && (x == 2 || x == 3)) c = p.Skin; // collar opening
                 else if (z == 2 && (x == 1 || x == 4) && y > 1) c = p.ShirtDark;          // tunic seams
                 g.Set(x, y, z, c);
@@ -102,18 +146,24 @@ namespace Networking
             return g.Build(new Vector3(3f, 0f, 1.5f));
         }
 
-        public static ChunkMeshData Arm(Palette p)
+        /// <summary>Arm; pivot at the shoulder. A chestplate adds a shoulder plate.</summary>
+        public static ChunkMeshData Arm(Palette p, ArmorColors armor = default)
         {
             var g = new Grid(2, 8, 2);
             for (int y = 0; y < 8; y++)
             for (int x = 0; x < 2; x++)
             for (int z = 0; z < 2; z++)
-                g.Set(x, y, z, y < 2 ? p.Skin : y == 2 ? p.ShirtDark : p.Shirt);
+            {
+                Color32 c = y < 2 ? p.Skin : y == 2 ? p.ShirtDark : p.Shirt;
+                if (armor.Chestplate.HasValue && y >= 5)
+                    c = y == 5 ? Trim(armor.Chestplate.Value) : armor.Chestplate.Value;
+                g.Set(x, y, z, c);
+            }
 
             return g.Build(new Vector3(1f, 7.5f, 1f));
         }
 
-        public static ChunkMeshData Head(Palette p)
+        public static ChunkMeshData Head(Palette p, ArmorColors armor = default)
         {
             const int s = HeadSize;
             var g = new Grid(s, s + 1, s);
@@ -139,7 +189,33 @@ namespace Networking
             g.Set(2, 1, s - 1, Scale(p.Skin, 0.8f));
             g.Set(3, 1, s - 1, Scale(p.Skin, 0.8f));
 
-            return g.Build(new Vector3(s * 0.5f, 0f, s * 0.5f));
+            if (!armor.Helmet.HasValue)
+                return g.Build(new Vector3(s * 0.5f, 0f, s * 0.5f));
+
+            // Helmet: a shell one voxel around the head (sides, back, top),
+            // open in front below the brim so the face shows.
+            Color32 helmet = armor.Helmet.Value;
+            int w = s + 2;
+            g.Resize(w, s + 2, w, 1, 0, 1);
+
+            for (int x = 0; x < w; x++)
+            for (int z = 0; z < w; z++)
+            for (int y = 2; y <= s; y++)
+            {
+                bool outer = x == 0 || x == w - 1 || z == 0 || z == w - 1;
+                bool top = y == s;
+                if (!outer && !top)
+                    continue;
+
+                bool front = z == w - 1;
+                if (front && y < s - 1 && x > 0 && x < w - 1)
+                    continue; // face opening
+
+                Color32 c = y == 2 || (front && y == s - 1) ? Trim(helmet) : top && (x == w / 2 || x == w / 2 - 1) ? Shine(helmet) : helmet;
+                g.Set(x, y, z, c);
+            }
+
+            return g.Build(new Vector3(w * 0.5f, 0f, w * 0.5f));
         }
 
         private static Color32 C(uint hex) => new Color32((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex, 255);

@@ -7,29 +7,59 @@ namespace Items
     /// objects needed beyond the item definitions), so the same class
     /// can later run on the server for an authoritative inventory.
     ///
-    /// The first <see cref="HotbarSize"/> slots are the hotbar.
+    /// The first <see cref="HotbarSize"/> slots are the hotbar. Slots from
+    /// <see cref="StorageCount"/> on are special (the player's armor and
+    /// weapon slots): they hold one item each, only items they accept, and
+    /// picked-up items never go into them.
     /// </summary>
     public sealed class InventoryContainer
     {
         private readonly ItemStack[] _slots;
+        private readonly Func<int, ItemData, bool> _accepts;
 
         public int Count => _slots.Length;
 
         public int HotbarSize { get; }
 
+        /// <summary>Hotbar + backpack; the slots after these are equipment.</summary>
+        public int StorageCount { get; }
+
         /// <summary>Raised after any change.</summary>
         public event Action Changed;
 
         public InventoryContainer(int slotCount, int hotbarSize)
+            : this(slotCount, hotbarSize, slotCount, null)
+        {
+        }
+
+        /// <param name="accepts">Whether an equipment slot (index >= storageCount) takes an item.</param>
+        public InventoryContainer(int slotCount, int hotbarSize, int storageCount, Func<int, ItemData, bool> accepts)
         {
             if (slotCount < 1)
                 throw new ArgumentOutOfRangeException(nameof(slotCount));
 
             _slots = new ItemStack[slotCount];
             HotbarSize = Math.Max(0, Math.Min(hotbarSize, slotCount));
+            StorageCount = Math.Max(HotbarSize, Math.Min(storageCount, slotCount));
+            _accepts = accepts;
         }
 
         public ItemStack this[int index] => _slots[index];
+
+        /// <summary>Whether a slot may hold this item (storage slots take anything).</summary>
+        public bool Accepts(int index, ItemData item)
+        {
+            if (item == null || index < StorageCount)
+                return true;
+
+            return index < _slots.Length && (_accepts == null || _accepts(index, item));
+        }
+
+        /// <summary>Most items a slot can hold: equipment slots hold one.</summary>
+        public int SlotLimit(int index, ItemStack stack)
+        {
+            return index >= StorageCount ? 1 : stack.MaxStack;
+        }
 
         public void Set(int index, ItemStack stack)
         {
@@ -71,7 +101,8 @@ namespace Items
             int remaining = amount;
             int max = new ItemStack(item, 1).MaxStack;
 
-            for (int i = 0; i < _slots.Length && remaining > 0; i++)
+            // Never into the equipment slots.
+            for (int i = 0; i < StorageCount && remaining > 0; i++)
             {
                 ItemStack slot = _slots[i];
 
@@ -83,7 +114,7 @@ namespace Items
                 remaining -= moved;
             }
 
-            for (int i = 0; i < _slots.Length && remaining > 0; i++)
+            for (int i = 0; i < StorageCount && remaining > 0; i++)
             {
                 if (!_slots[i].IsEmpty)
                     continue;
@@ -143,12 +174,30 @@ namespace Items
                 return slot;
             }
 
+            // An armor slot only takes that kind of armor, a hand slot only
+            // weapons and tools.
+            if (!Accepts(index, held.Item))
+                return held;
+
+            int limit = SlotLimit(index, held);
+
             if (slot.CanStackWith(held))
             {
-                int moved = Math.Min(held.Count, slot.MaxStack - slot.Count);
+                int moved = Math.Max(0, Math.Min(held.Count, limit - slot.Count));
                 _slots[index] = slot.WithCount(slot.Count + moved);
                 Changed?.Invoke();
                 return held.WithCount(held.Count - moved);
+            }
+
+            if (held.Count > limit)
+            {
+                // More than the slot holds: put part of it into an empty slot.
+                if (!slot.IsEmpty)
+                    return held;
+
+                _slots[index] = held.WithCount(limit);
+                Changed?.Invoke();
+                return held.WithCount(held.Count - limit);
             }
 
             _slots[index] = held;
@@ -177,7 +226,7 @@ namespace Items
         /// </summary>
         public ItemStack PlaceOne(int index, ItemStack held)
         {
-            if (held.IsEmpty)
+            if (held.IsEmpty || !Accepts(index, held.Item))
                 return held;
 
             ItemStack slot = _slots[index];
@@ -186,7 +235,7 @@ namespace Items
             {
                 _slots[index] = held.WithCount(1);
             }
-            else if (slot.CanStackWith(held) && slot.Count < slot.MaxStack)
+            else if (slot.CanStackWith(held) && slot.Count < SlotLimit(index, slot))
             {
                 _slots[index] = slot.WithCount(slot.Count + 1);
             }
@@ -200,8 +249,9 @@ namespace Items
         }
 
         /// <summary>
-        /// Moves a whole slot between the hotbar and the rest of the
-        /// inventory (shift-click). Returns true if anything moved.
+        /// Shift-click: armor and weapons go into a free equipment slot,
+        /// equipment goes back into the inventory, anything else moves
+        /// between the hotbar and the backpack. Returns true if anything moved.
         /// </summary>
         public bool QuickMove(int index)
         {
@@ -210,9 +260,36 @@ namespace Items
             if (slot.IsEmpty)
                 return false;
 
+            if (index >= StorageCount)
+            {
+                // Take off: into the inventory.
+                int left = Add(slot.Item, slot.Count);
+                if (left == slot.Count)
+                    return false;
+
+                _slots[index] = slot.WithCount(left);
+                Changed?.Invoke();
+                return true;
+            }
+
+            // Put on armor or a sword: the first free equipment slot that
+            // takes it (tools keep moving between hotbar and backpack).
+            bool equippable = slot.Item.IsArmor || slot.Item.toolType == ToolType.Sword;
+
+            for (int i = StorageCount; i < _slots.Length && equippable; i++)
+            {
+                if (!_slots[i].IsEmpty || !Accepts(i, slot.Item))
+                    continue;
+
+                _slots[i] = slot.WithCount(1);
+                _slots[index] = slot.WithCount(slot.Count - 1);
+                Changed?.Invoke();
+                return true;
+            }
+
             bool fromHotbar = index < HotbarSize;
             int start = fromHotbar ? HotbarSize : 0;
-            int end = fromHotbar ? _slots.Length : HotbarSize;
+            int end = fromHotbar ? StorageCount : HotbarSize;
 
             int remaining = slot.Count;
 

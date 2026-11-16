@@ -92,6 +92,11 @@ namespace Networking
 
                 case PlayerActionType.Attack:
                     writer.Write(action.Target);
+                    writer.Write(action.Button);
+                    break;
+
+                case PlayerActionType.DrawWeapons:
+                    writer.Write(action.Button);
                     break;
 
                 case PlayerActionType.InventorySpread:
@@ -178,6 +183,13 @@ namespace Networking
 
                     case PlayerActionType.Attack:
                         action.Target = reader.ReadUInt32();
+                        action.Button = reader.ReadByte();
+                        if (action.Button > 1)
+                            return false;
+                        break;
+
+                    case PlayerActionType.DrawWeapons:
+                        action.Button = reader.ReadByte();
                         break;
 
                     case PlayerActionType.InventorySpread:
@@ -375,22 +387,57 @@ namespace Networking
         // Equipment (server -> clients)
         // --------------------------------------------------------------
 
-        public static void WriteEquipment(PacketWriter writer, uint peerId, ItemData held)
+        public static void WriteEquipment(PacketWriter writer, uint peerId, VisibleEquipment equipment)
         {
             writer.Write(peerId);
-            writer.Write(ItemDatabase.GetNetworkId(held));
+            writer.Write(equipment.WeaponsDrawn);
+
+            for (int i = 0; i < VisibleEquipment.ItemCount; i++)
+                writer.Write(ItemDatabase.GetNetworkId(equipment[i]));
         }
 
-        public static bool TryReadEquipment(byte[] payload, out uint peerId, out ItemData held)
+        public static bool TryReadEquipment(byte[] payload, out uint peerId, out VisibleEquipment equipment)
         {
             peerId = 0;
-            held = null;
+            equipment = default;
 
             try
             {
                 var reader = new PacketReader(payload);
                 peerId = reader.ReadUInt32();
-                held = ItemDatabase.GetByNetworkId(reader.ReadUInt16());
+                equipment.WeaponsDrawn = reader.ReadBool();
+
+                for (int i = 0; i < VisibleEquipment.ItemCount; i++)
+                    equipment[i] = ItemDatabase.GetByNetworkId(reader.ReadUInt16());
+
+                return reader.Remaining == 0;
+            }
+            catch (System.InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
+        // --------------------------------------------------------------
+        // PlayerSwing (server -> other clients): a player swung a hand
+        // --------------------------------------------------------------
+
+        public static void WriteSwing(PacketWriter writer, uint peerId, int hand)
+        {
+            writer.Write(peerId);
+            writer.Write((byte)(hand == 1 ? 1 : 0));
+        }
+
+        public static bool TryReadSwing(byte[] payload, out uint peerId, out int hand)
+        {
+            peerId = 0;
+            hand = 0;
+
+            try
+            {
+                var reader = new PacketReader(payload);
+                peerId = reader.ReadUInt32();
+                hand = reader.ReadByte() == 1 ? 1 : 0;
                 return reader.Remaining == 0;
             }
             catch (System.InvalidOperationException)

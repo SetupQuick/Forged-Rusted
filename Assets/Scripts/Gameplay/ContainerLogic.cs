@@ -6,9 +6,10 @@ namespace Gameplay
 {
     /// <summary>
     /// Minecraft-style inventory handling over the player's inventory
-    /// (slots 0..35: hotbar 0..8, backpack 9..35) plus, while one is open,
-    /// a chest (slots 36..). Run by the server (authoritative) and by the
-    /// client for prediction, so both agree.
+    /// (hotbar 0..8, backpack 9..35, armor and weapon slots 36..41, see
+    /// InventoryLayout) plus, while one is open, a chest (slots 42..). Run
+    /// by the server (authoritative) and by the client for prediction, so
+    /// both agree. Equipment slots only take items that fit them.
     ///
     ///   click / right-click        pick up, put down, swap / half, one
     ///   shift + click              quick move: chest <-> inventory, or hotbar <-> backpack
@@ -105,7 +106,10 @@ namespace Gameplay
                     continue;
 
                 ItemStack there = container[index];
-                if (there.IsEmpty || (there.CanStackWith(held) && there.Count < there.MaxStack))
+                if (!container.Accepts(index, held.Item))
+                    continue;
+
+                if (there.IsEmpty || (there.CanStackWith(held) && there.Count < container.SlotLimit(index, there)))
                     targets.Add((container, index));
             }
 
@@ -120,7 +124,7 @@ namespace Gameplay
                     break;
 
                 ItemStack there = container[index];
-                int room = (there.IsEmpty ? held.MaxStack : there.MaxStack - there.Count);
+                int room = there.IsEmpty ? container.SlotLimit(index, held) : container.SlotLimit(index, there) - there.Count;
                 int put = Math.Min(Math.Min(each, room), held.Count);
                 if (put <= 0)
                     continue;
@@ -149,8 +153,9 @@ namespace Gameplay
 
             foreach (InventoryContainer container in order)
             {
+                // Never from what the player wears or holds ready.
                 for (int pass = 0; pass < 2; pass++)
-                for (int i = 0; i < container.Count && held.Count < held.MaxStack; i++)
+                for (int i = 0; i < container.StorageCount && held.Count < held.MaxStack; i++)
                 {
                     bool hotbar = container == player && i < player.HotbarSize;
                     if ((pass == 0) == hotbar)
@@ -181,6 +186,11 @@ namespace Gameplay
 
             ItemStack a = container[index];
             ItemStack b = player[hotbarIndex];
+
+            // An equipment slot only takes what fits there (one item).
+            if (!b.IsEmpty && (!container.Accepts(index, b.Item) || b.Count > container.SlotLimit(index, b)))
+                return;
+
             container.Set(index, b);
             player.Set(hotbarIndex, a);
         }
@@ -193,7 +203,7 @@ namespace Gameplay
             switch (command)
             {
                 case Command.QuickStack:
-                    for (int i = player.HotbarSize; i < player.Count; i++)
+                    for (int i = player.HotbarSize; i < player.StorageCount; i++)
                     {
                         ItemStack stack = player[i];
                         if (!stack.IsEmpty && chest.CountOf(stack.Item.Id) > 0)
@@ -202,7 +212,7 @@ namespace Gameplay
                     break;
 
                 case Command.DepositAll:
-                    for (int i = player.HotbarSize; i < player.Count; i++)
+                    for (int i = player.HotbarSize; i < player.StorageCount; i++)
                     {
                         ItemStack stack = player[i];
                         if (!stack.IsEmpty)

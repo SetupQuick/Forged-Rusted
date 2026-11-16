@@ -37,6 +37,10 @@ namespace Gameplay
 
         private Vector3Int _breakingVoxel;
         private float _attackCooldown;
+        private float _offAttackCooldown;
+
+        // A little above the server's per-hand cooldown (0.35 s).
+        private const float AttackInterval = 0.4f;
 
         /// <summary>The creature under the crosshair (within reach), if any.</summary>
         public Gameplay.Entities.EntityView TargetEntity { get; private set; }
@@ -110,14 +114,62 @@ namespace Gameplay
                 TargetEntity = null;
 
             _attackCooldown -= Time.deltaTime;
+            _offAttackCooldown -= Time.deltaTime;
+
+            bool leftPressed = mouse.leftButton.isPressed || (Game.TestBot.Active && Game.TestBot.SwingRight);
+            bool rightPressed = mouse.rightButton.isPressed || (Game.TestBot.Active && Game.TestBot.SwingLeft);
+
+            // Weapons drawn: left mouse swings the right hand, right mouse
+            // the left hand (each with its own rhythm). No placing or
+            // eating - the hands are full. Left mouse on a block still
+            // breaks it, with the main-hand weapon.
+            if (_inventory.WeaponsDrawn)
+            {
+                uint target = TargetEntity != null ? TargetEntity.NetworkId : 0u;
+
+                if (rightPressed && _offAttackCooldown <= 0f)
+                {
+                    // Right-clicking a chest still opens it.
+                    if (TargetEntity == null && HasTarget && Target.Block == BlockId.Chest && mouse.rightButton.wasPressedThisFrame)
+                    {
+                        _inventory.OpenChest(Target.Voxel);
+                        _offAttackCooldown = 0.5f;
+                    }
+                    else
+                    {
+                        _offAttackCooldown = AttackInterval;
+                        _inventory.AttackEntity(target, hand: 1);
+                    }
+                }
+
+                if (TargetEntity != null || !HasTarget)
+                {
+                    StopBreaking();
+
+                    if (leftPressed && _attackCooldown <= 0f)
+                    {
+                        _attackCooldown = AttackInterval;
+                        _inventory.AttackEntity(target, hand: 0);
+                    }
+
+                    return;
+                }
+
+                if (leftPressed && _breakCooldown <= 0f)
+                    UpdateBreaking(Target);
+                else
+                    StopBreaking();
+
+                return;
+            }
+
             if (TargetEntity != null)
             {
                 StopBreaking();
-                if (mouse.leftButton.isPressed && _attackCooldown <= 0f)
+                if (leftPressed && _attackCooldown <= 0f)
                 {
-                    _attackCooldown = 0.4f;
+                    _attackCooldown = AttackInterval;
                     _inventory.AttackEntity(TargetEntity.NetworkId);
-                    _inventory.NotifySwing();
                 }
 
                 return;
@@ -162,7 +214,7 @@ namespace Gameplay
         /// </summary>
         private void UpdateBreaking(VoxelHit target)
         {
-            ItemData tool = _inventory.SelectedStack.Item;
+            ItemData tool = _inventory.MainHandStack.Item;
             float seconds = Mining.BreakSeconds(target.Block, tool);
 
             if (seconds < 0f || !BlockEditRules.CanBreak(target.Block))

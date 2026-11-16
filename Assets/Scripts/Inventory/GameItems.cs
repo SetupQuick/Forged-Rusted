@@ -40,6 +40,38 @@ namespace Items
             return Color.gray;
         }
 
+        public struct ArmorMaterial
+        {
+            public string Id;
+            public string Name;
+
+            /// <summary>Armor points for head, chest, legs, feet.</summary>
+            public float Head, Chest, Legs, Feet;
+            public Color Color;
+        }
+
+        public static readonly ArmorMaterial[] ArmorMaterials =
+        {
+            new ArmorMaterial { Id = "leather", Name = "Leather", Head = 1, Chest = 3, Legs = 2, Feet = 1, Color = new Color(0.55f, 0.36f, 0.2f) },
+            new ArmorMaterial { Id = "iron", Name = "Iron", Head = 2, Chest = 6, Legs = 5, Feet = 2, Color = new Color(0.8f, 0.82f, 0.84f) },
+            new ArmorMaterial { Id = "gold", Name = "Golden", Head = 2, Chest = 5, Legs = 3, Feet = 1, Color = new Color(0.95f, 0.76f, 0.2f) },
+        };
+
+        private static readonly string[] PieceNames = { null, "Helmet", "Chestplate", "Leggings", "Boots" };
+
+        public static string ArmorId(string material, EquipSlot slot) =>
+            "armor:" + material + "_" + PieceNames[(int)slot].ToLowerInvariant();
+
+        /// <summary>Colour of an armor piece (icons, and the armor drawn on the player).</summary>
+        public static Color ArmorColor(ItemData item)
+        {
+            if (item != null)
+                foreach (ArmorMaterial material in ArmorMaterials)
+                    if (item.Id.StartsWith("armor:" + material.Id + "_"))
+                        return material.Color;
+            return new Color(0.6f, 0.6f, 0.62f);
+        }
+
         private static ItemData Food(string id, string name, float heal)
         {
             var item = ScriptableObject.CreateInstance<ItemData>();
@@ -79,6 +111,26 @@ namespace Items
                         type == ToolType.Axe ? material.Damage - 1f :
                         2f + material.Tier * 0.5f;
 
+                    item.hideFlags = HideFlags.DontSave;
+                    yield return item;
+                }
+            }
+
+            foreach (ArmorMaterial material in ArmorMaterials)
+            {
+                foreach (EquipSlot slot in new[] { EquipSlot.Head, EquipSlot.Chest, EquipSlot.Legs, EquipSlot.Feet })
+                {
+                    var item = ScriptableObject.CreateInstance<ItemData>();
+                    item.id = ArmorId(material.Id, slot);
+                    item.name = item.id;
+                    item.itemName = material.Name + " " + PieceNames[(int)slot];
+                    item.maxStackSize = 1;
+                    item.equipSlot = slot;
+                    item.armor =
+                        slot == EquipSlot.Head ? material.Head :
+                        slot == EquipSlot.Chest ? material.Chest :
+                        slot == EquipSlot.Legs ? material.Legs :
+                        material.Feet;
                     item.hideFlags = HideFlags.DontSave;
                     yield return item;
                 }

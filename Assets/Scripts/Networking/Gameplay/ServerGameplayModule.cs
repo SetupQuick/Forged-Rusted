@@ -56,7 +56,8 @@ namespace Networking
             public float FallSpeed;          // fastest downward speed since leaving the ground
             public float SinceDamage = 99f;
             public float RegenTimer;
-            public double LastAttack = -99;
+            public double LastAttack = -99;      // right (main) hand
+            public double LastOffAttack = -99;   // left (off) hand
             public bool StatusDirty = true;
             public Gameplay.PlayerProgress Progress = new Gameplay.PlayerProgress();
             public bool BroadcastInvisible;
@@ -79,9 +80,15 @@ namespace Networking
             public uint LastSequence;
             public bool InventoryDirty;
 
-            // Selected hotbar slot and the item last told to everyone.
+            // Selected hotbar slot, weapons drawn (X), and what everyone
+            // was last told this player holds and wears.
             public int SelectedSlot;
-            public ushort BroadcastHeld = ushort.MaxValue;
+            public bool WeaponsDrawn;
+            public VisibleEquipment BroadcastEquipment;
+            public bool EquipmentBroadcast;
+
+            /// <summary>The item the right hand uses (tool for mining, weapon).</summary>
+            public ItemData MainHandItem => InventoryLayout.MainHand(Inventory, SelectedSlot, WeaponsDrawn).Item;
 
             // Earlier world edits still to send to this player, in order.
             public List<BlockChange> EditBacklog;
@@ -164,7 +171,12 @@ namespace Networking
             if (!_savedPlayers.TryGetValue(state.ProfileId, out global::World.Saving.PlayerSaveData saved))
                 return;
 
-            var slots = new ItemStack[state.Inventory.Count];
+            // Slots the save does not have (saves from before the armor and
+            // weapon slots existed) keep what a new player starts with.
+            ItemStack[] slots = state.Inventory.Snapshot();
+            for (int i = 0; i < slots.Length && i < saved.Slots.Count; i++)
+                slots[i] = ItemStack.Empty;
+
             for (int i = 0; i < slots.Length && i < saved.Slots.Count; i++)
             {
                 (string itemId, int count) = saved.Slots[i];
@@ -276,16 +288,14 @@ namespace Networking
                 reliable ? NetworkDelivery.ReliableOrdered : NetworkDelivery.UnreliableSequenced);
         }
 
-        /// <summary>Tells everyone when a player's held item changed.</summary>
+        /// <summary>Tells everyone when what a player holds or wears changed.</summary>
         private void BroadcastEquipmentIfChanged(PlayerState state)
         {
-            ItemStack held = state.Inventory[state.SelectedSlot];
-            ushort id = held.IsEmpty ? (ushort)0 : ItemDatabase.GetNetworkId(held.Item);
+            VisibleEquipment equipment = VisibleEquipment.From(state.Inventory, state.SelectedSlot, state.WeaponsDrawn);
 
-            if (id == state.BroadcastHeld)
+            if (state.EquipmentBroadcast && equipment.SameAs(state.BroadcastEquipment))
                 return;
 
-            ItemData item = held.IsEmpty ? null : held.Item;
             uint peerId = state.Peer.Id;
             bool all = true;
 
@@ -297,12 +307,34 @@ namespace Networking
                 all &= _server.Send(
                     other.Peer,
                     NetworkMessageType.Equipment,
-                    writer => GameplayMessages.WriteEquipment(writer, peerId, item),
+                    writer => GameplayMessages.WriteEquipment(writer, peerId, equipment),
                     NetworkDelivery.ReliableOrdered);
             }
 
             if (all)
-                state.BroadcastHeld = id;
+            {
+                state.BroadcastEquipment = equipment;
+                state.EquipmentBroadcast = true;
+            }
+        }
+
+        /// <summary>Shows everyone else a player's arm swing (attacks, mining, placing).</summary>
+        private void BroadcastSwing(PlayerState state, int hand)
+        {
+            uint peerId = state.Peer.Id;
+
+            foreach (PlayerState other in _players.Values)
+            {
+                if (other == state || other.Peer.State != ServerPeerState.Connected)
+                    continue;
+
+                // Cosmetic: losing one is fine.
+                _server.Send(
+                    other.Peer,
+                    NetworkMessageType.PlayerSwing,
+                    writer => GameplayMessages.WriteSwing(writer, peerId, hand),
+                    NetworkDelivery.Unreliable);
+            }
         }
 
         public void Dispose()
@@ -352,19 +384,19 @@ namespace Networking
             SendInventory(state);
             SendTime(peer, reliable: true);
 
-            // What everyone else is holding.
+            // What everyone else is holding and wearing.
             foreach (PlayerState other in _players.Values)
             {
-                if (other == state || other.BroadcastHeld == ushort.MaxValue)
+                if (other == state || !other.EquipmentBroadcast)
                     continue;
 
-                ItemData item = ItemDatabase.GetByNetworkId(other.BroadcastHeld);
+                VisibleEquipment equipment = other.BroadcastEquipment;
                 uint otherId = other.Peer.Id;
 
                 _server.Send(
                     peer,
                     NetworkMessageType.Equipment,
-                    writer => GameplayMessages.WriteEquipment(writer, otherId, item),
+                    writer => GameplayMessages.WriteEquipment(writer, otherId, equipment),
                     NetworkDelivery.ReliableOrdered);
             }
         }
@@ -452,22 +484,34 @@ namespace Networking
                     break;
 
                 case PlayerActionType.BreakBlock:
-                    if (!TryBreak(state, action.Position))
+                    if (TryBreak(state, action.Position))
+                        BroadcastSwing(state, 0);
+                    else
                         Reject(state, action.Position);
                     break;
 
                 case PlayerActionType.PlaceBlock:
-                    if (!TryPlace(state, action.Position, action.Slot))
+                    if (TryPlace(state, action.Position, action.Slot))
+                        BroadcastSwing(state, 0);
+                    else
                         Reject(state, action.Position);
                     break;
 
                 case PlayerActionType.SelectSlot:
+                    // Picking a hotbar item puts the weapons away (same on the client).
                     if (action.Slot < state.Inventory.HotbarSize)
+                    {
                         state.SelectedSlot = action.Slot;
+                        state.WeaponsDrawn = false;
+                    }
+                    break;
+
+                case PlayerActionType.DrawWeapons:
+                    state.WeaponsDrawn = action.Button == 1;
                     break;
 
                 case PlayerActionType.Attack:
-                    TryAttack(state, action.Target);
+                    TryAttack(state, action.Target, action.Button);
                     break;
 
                 case PlayerActionType.DropItem:
@@ -503,7 +547,8 @@ namespace Networking
                 return false;
 
             // Too fast for this block and tool: not allowed (cheat or lag).
-            ItemData tool = state.Inventory[state.SelectedSlot].Item;
+            // With weapons drawn the main-hand weapon is the "tool".
+            ItemData tool = state.MainHandItem;
             float required = Mining.BreakSeconds(block, tool);
 
             if (required > 0f)
@@ -530,7 +575,8 @@ namespace Networking
 
         private bool TryPlace(PlayerState state, Vector3Int voxel, int slot)
         {
-            if (!_world.IsReady || !InReach(state, voxel))
+            // Hands are full with weapons drawn.
+            if (state.WeaponsDrawn || !_world.IsReady || !InReach(state, voxel))
                 return false;
 
             if (!InventoryLogic.TryGetPlaceableBlock(state.Inventory, slot, out BlockId block))

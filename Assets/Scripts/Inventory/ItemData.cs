@@ -12,6 +12,27 @@ namespace Items
         Sword = 4
     }
 
+    /// <summary>Which armor slot an item goes into (None: not armor).</summary>
+    public enum EquipSlot : byte
+    {
+        None = 0,
+        Head = 1,
+        Chest = 2,
+        Legs = 3,
+        Feet = 4
+    }
+
+    /// <summary>How an item is held.</summary>
+    public enum HoldStyle : byte
+    {
+        /// <summary>Blocks are carried with both hands, everything else in one.</summary>
+        Auto = 0,
+        OneHand = 1,
+
+        /// <summary>Big things (blocks, chests, beds...): both arms, in front of the chest.</summary>
+        TwoHand = 2
+    }
+
     /// <summary>
     /// Definition of an item type (not an item instance - counts live in
     /// <see cref="ItemStack"/>).
@@ -45,6 +66,9 @@ namespace Items
                  "other items a coloured tile.")]
         public GameObject heldPrefab;
 
+        [Tooltip("Auto: blocks are carried with both hands, other items in one hand.")]
+        public HoldStyle holdStyle;
+
         [Header("Tool / weapon")]
         [Tooltip("Which blocks this tool is good at (see Gameplay.Mining).")]
         public ToolType toolType;
@@ -67,6 +91,14 @@ namespace Items
         [Min(0f)]
         public float healAmount;
 
+        [Header("Armor")]
+        [Tooltip("Armor slot this item is worn in (None: not armor).")]
+        public EquipSlot equipSlot;
+
+        [Tooltip("Armor points; each point takes 4% off damage from creatures (80% at most).")]
+        [Min(0f)]
+        public float armor;
+
         [Header("Block")]
         [Tooltip("Placing this item puts a block into the world.")]
         public bool placesBlock;
@@ -79,6 +111,17 @@ namespace Items
 
         public string DisplayName =>
             string.IsNullOrEmpty(itemName) ? name : itemName;
+
+        /// <summary>Tools and weapons go into the hand (weapon) slots.</summary>
+        public bool IsWeaponOrTool => toolType != ToolType.None;
+
+        public bool IsArmor => equipSlot != EquipSlot.None;
+
+        /// <summary>The hold style with Auto resolved.</summary>
+        public HoldStyle ResolvedHoldStyle =>
+            holdStyle != HoldStyle.Auto ? holdStyle :
+            placesBlock ? HoldStyle.TwoHand :
+            HoldStyle.OneHand;
 
         /// <summary>Creates the item that represents a block.</summary>
         public static ItemData CreateBlockItem(BlockId blockId)

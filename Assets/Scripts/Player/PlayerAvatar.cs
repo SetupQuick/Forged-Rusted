@@ -31,12 +31,33 @@ namespace Networking
         private NetObject _netObject;
         private AudioSource _audio;
 
+        private const float SwingDuration = 0.32f;
+
         private Transform _root, _hips, _torso, _head, _leftArm, _rightArm, _leftLeg, _rightLeg, _leftKnee, _rightKnee;
         private Renderer[] _renderers;
-        private Transform _hand;
-        private GameObject _heldModel;
-        private Items.ItemData _heldItem;
+        private AvatarModel.Palette _palette;
+        private AvatarModel.ArmorColors _armor;
+
+        // Where items go: each hand's grip, in front of the chest (two-handed
+        // carry), and on the back (holstered weapons).
+        private Transform _hand, _leftHand, _carry, _backRight, _backLeft;
+        private readonly HeldSlot _rightHeld = new HeldSlot();
+        private readonly HeldSlot _leftHeld = new HeldSlot();
+        private readonly HeldSlot _carryHeld = new HeldSlot();
+        private readonly HeldSlot _backRightHeld = new HeldSlot();
+        private readonly HeldSlot _backLeftHeld = new HeldSlot();
+
+        private Gameplay.VisibleEquipment _equipment;
+        private bool _carrying;
+        private readonly float[] _localSwing = { -1f, -1f };
+        private Items.PlayerInventory _inventory;
         private Material _material;
+
+        private sealed class HeldSlot
+        {
+            public Items.ItemData Item;
+            public GameObject Model;
+        }
         private bool _built;
         private bool _isLocal;
         private bool _localApplied;
@@ -74,14 +95,23 @@ namespace Networking
 
         private void OnDestroy()
         {
+            if (_inventory != null)
+                _inventory.Swung -= OnLocalSwing;
+
             if (_root != null)
                 Destroy(_root.gameObject);
+        }
+
+        private void OnLocalSwing(int hand)
+        {
+            _localSwing[hand == 1 ? 1 : 0] = Time.time;
         }
 
         private void Build()
         {
             uint id = _netObject != null && _netObject.OwnerPeerId != 0 ? _netObject.OwnerPeerId : 1u;
             AvatarModel.Palette palette = AvatarModel.PaletteFor(id);
+            _palette = palette;
 
             Material material = Resources.Load<Material>("World/ChunkMaterial");
 
@@ -110,10 +140,28 @@ namespace Networking
             _rightArm = Part("Right Arm", _torso, new Vector3(4f * v, shoulder, 0), AvatarModel.Arm(palette), material);
             _head = Part("Head", _torso, new Vector3(0, AvatarModel.TorsoHeight * v, 0), AvatarModel.Head(palette), material);
 
-            // Grip point at the bottom of the right arm, for held items.
+            // Grip points at the bottom of each arm: the item points forward
+            // out of the fist (+Y of the item along the arm's forward).
             _hand = Pivot("Hand", _rightArm, new Vector3(0f, -7.5f * v, 0.04f));
             _hand.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            _leftHand = Pivot("Left Hand", _leftArm, new Vector3(0f, -7.5f * v, 0.04f));
+            _leftHand.localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+            // Two-handed items: held in front of the chest, between the hands
+            // when both arms reach forward (see Animate).
+            _carry = Pivot("Carry", _torso, new Vector3(0f, 0.28f, 0.4f));
+
+            // Holstered weapons crossed on the back, grips at the shoulders.
+            _backRight = Pivot("Back Right", _torso, new Vector3(0.12f, 0.5f, -0.15f));
+            _backRight.localRotation = Quaternion.Euler(0f, 0f, 150f);
+            _backLeft = Pivot("Back Left", _torso, new Vector3(-0.12f, 0.5f, -0.17f));
+            _backLeft.localRotation = Quaternion.Euler(0f, 0f, -150f);
+
             _material = material;
+
+            _inventory = GetComponent<Items.PlayerInventory>();
+            if (_inventory != null)
+                _inventory.Swung += OnLocalSwing;
 
             _renderers = _root.GetComponentsInChildren<Renderer>(true);
 
@@ -212,7 +260,7 @@ namespace Networking
 
             _airTime = airborne ? _airTime + dt : 0f;
 
-            UpdateHeldItem(swimming);
+            UpdateEquipment(swimming);
             UpdateInvisibility();
             Animate(dt, speed, swimming, airborne && _airTime > 0.08f, crouch);
             PlaySounds(dt, speed, swimming, airborne);
@@ -239,9 +287,25 @@ namespace Networking
             Vector3 leftArm = new Vector3(armAngle + breathe * 2f, 0f, -4f - breathe);
             Vector3 rightArm = new Vector3(-armAngle + breathe * 2f, 0f, 4f + breathe);
 
-            // Holding something: carry it in front, swinging less.
-            if (_heldModel != null)
+            if (_carrying)
+            {
+                // Something big in both hands: arms reach forward around it
+                // and barely swing.
+                float carryBob = Mathf.Sin(_phase * 2f) * 2f * move;
+                leftArm = new Vector3(-62f + carryBob, -4f, 2f);
+                rightArm = new Vector3(-62f + carryBob, 4f, -2f);
+            }
+            else if (_equipment.WeaponsDrawn)
+            {
+                // Fighting stance: both weapons held forward and ready.
+                leftArm = new Vector3(-38f + armAngle * 0.25f, 10f, -10f);
+                rightArm = new Vector3(-38f - armAngle * 0.25f, -10f, 10f);
+            }
+            else if (_rightHeld.Model != null)
+            {
+                // Holding something: carry it in front, swinging less.
                 rightArm = new Vector3(-30f - armAngle * 0.3f, 0f, 4f);
+            }
 
             // Thighs swing; knees bend on the back swing (and when crouching).
             Vector3 leftLeg = new Vector3(-legAngle - crouch * 70f, 0f, 0f);
@@ -265,21 +329,29 @@ namespace Networking
             }
             else if (airborne)
             {
-                // Jump/fall: arms up, one knee forward.
-                leftArm = new Vector3(-35f, 0f, -25f);
-                rightArm = new Vector3(-35f, 0f, 25f);
+                // Jump/fall: arms up (unless carrying or fighting), one knee forward.
+                if (!_carrying && !_equipment.WeaponsDrawn)
+                {
+                    leftArm = new Vector3(-35f, 0f, -25f);
+                    rightArm = new Vector3(-35f, 0f, 25f);
+                }
+
                 leftLeg = new Vector3(-45f, 0f, 0f);
                 rightLeg = new Vector3(10f, 0f, 0f);
                 leftKnee = 60f;
                 rightKnee = 25f;
             }
 
+            // Attack / mining swings: raise the arm, then slash down and across.
+            bool rightSwinging = !swimming && ApplySwing(0, ref rightArm, 1f);
+            bool leftSwinging = !swimming && !_carrying && ApplySwing(1, ref leftArm, -1f);
+
             float blend = 1f - Mathf.Exp(-14f * dt);
 
             _hips.localPosition = Vector3.Lerp(_hips.localPosition, new Vector3(0f, hipsY, 0f), blend);
             _hips.localRotation = Quaternion.Slerp(_hips.localRotation, body, blend);
-            _leftArm.localRotation = Quaternion.Slerp(_leftArm.localRotation, Quaternion.Euler(leftArm), swimming ? 1f : blend);
-            _rightArm.localRotation = Quaternion.Slerp(_rightArm.localRotation, Quaternion.Euler(rightArm), swimming ? 1f : blend);
+            _leftArm.localRotation = Quaternion.Slerp(_leftArm.localRotation, Quaternion.Euler(leftArm), swimming || leftSwinging ? 1f : blend);
+            _rightArm.localRotation = Quaternion.Slerp(_rightArm.localRotation, Quaternion.Euler(rightArm), swimming || rightSwinging ? 1f : blend);
             _leftLeg.localRotation = Quaternion.Slerp(_leftLeg.localRotation, Quaternion.Euler(leftLeg), blend);
             _rightLeg.localRotation = Quaternion.Slerp(_rightLeg.localRotation, Quaternion.Euler(rightLeg), blend);
             _leftKnee.localRotation = Quaternion.Slerp(_leftKnee.localRotation, Quaternion.Euler(leftKnee, 0f, 0f), blend);
@@ -334,44 +406,149 @@ namespace Networking
             }
         }
 
-        /// <summary>
-        /// Shows the item this player holds: our own selection for the local
-        /// player (only its shadow is visible to us), and what the server
-        /// says for everyone else.
-        /// </summary>
-        private void UpdateHeldItem(bool swimming)
+        /// <summary>When the last swing of a hand started (Time.time), or -1.</summary>
+        private float LastSwing(int hand)
         {
-            Items.ItemData item = null;
+            if (_isLocal)
+                return _localSwing[hand];
 
+            ClientGameplayModule gameplay = NetworkRuntime.Current != null ? NetworkRuntime.Current.ClientGameplay : null;
+            return gameplay != null && _netObject != null ? gameplay.GetLastSwing(_netObject.OwnerPeerId, hand) : -1f;
+        }
+
+        /// <summary>Overrides an arm's angles during a swing; true while swinging.</summary>
+        private bool ApplySwing(int hand, ref Vector3 arm, float side)
+        {
+            float start = LastSwing(hand);
+            if (start < 0f)
+                return false;
+
+            float s = (Time.time - start) / SwingDuration;
+            if (s < 0f || s >= 1f)
+                return false;
+
+            // Wind up fast (first third), then a long slash down and inwards.
+            float pitch, yaw;
+            if (s < 0.3f)
+            {
+                float k = s / 0.3f;
+                pitch = Mathf.Lerp(arm.x, -150f, k);
+                yaw = Mathf.Lerp(arm.y, 15f * side, k);
+            }
+            else
+            {
+                float k = Mathf.SmoothStep(0f, 1f, (s - 0.3f) / 0.7f);
+                pitch = Mathf.Lerp(-150f, -15f, k);
+                yaw = Mathf.Lerp(15f * side, -25f * side, k);
+            }
+
+            arm = new Vector3(pitch, yaw, arm.z);
+            return true;
+        }
+
+        /// <summary>
+        /// Shows what this player holds and wears: our own inventory for the
+        /// local player (only its shadow is visible to us), and what the
+        /// server says for everyone else. Two-handed items go in front of
+        /// the chest, holstered weapons on the back, armor on the body.
+        /// </summary>
+        private void UpdateEquipment(bool swimming)
+        {
             if (_isLocal)
             {
-                Items.PlayerInventory inventory = GetComponent<Items.PlayerInventory>();
-                item = inventory != null ? inventory.SelectedStack.Item : null;
+                _equipment = _inventory != null && _inventory.Container != null ? _inventory.Visible : default;
             }
             else if (_netObject != null)
             {
                 ClientGameplayModule gameplay = NetworkRuntime.Current != null ? NetworkRuntime.Current.ClientGameplay : null;
-                item = gameplay != null ? gameplay.GetHeldItem(_netObject.OwnerPeerId) : null;
+                _equipment = gameplay != null ? gameplay.GetEquipment(_netObject.OwnerPeerId) : default;
             }
 
-            if (item != _heldItem || (item != null && _heldModel == null))
+            Items.ItemData right = _equipment.RightHand;
+            _carrying = right != null && right.ResolvedHoldStyle == Items.HoldStyle.TwoHand;
+
+            SetHeld(_rightHeld, _carrying ? null : right, _hand);
+            SetHeld(_carryHeld, _carrying ? right : null, _carry);
+            SetHeld(_leftHeld, _carrying ? null : _equipment.LeftHand, _leftHand);
+            SetHeld(_backRightHeld, _equipment.BackRight, _backRight);
+            SetHeld(_backLeftHeld, _equipment.BackLeft, _backLeft);
+
+            // Put away while swimming.
+            foreach (HeldSlot slot in new[] { _rightHeld, _leftHeld, _carryHeld })
+                if (slot.Model != null)
+                    slot.Model.SetActive(!swimming);
+
+            UpdateArmor();
+        }
+
+        private void SetHeld(HeldSlot slot, Items.ItemData item, Transform anchor)
+        {
+            if (item == slot.Item && (item == null || slot.Model != null))
+                return;
+
+            slot.Item = item;
+
+            if (slot.Model != null)
+                Destroy(slot.Model);
+
+            slot.Model = HeldItemModel.Create(item, anchor, _material, castShadows: true);
+
+            if (slot.Model != null && _isLocal)
             {
-                _heldItem = item;
-
-                if (_heldModel != null)
-                    Destroy(_heldModel);
-
-                _heldModel = HeldItemModel.Create(item, _hand, _material, castShadows: true);
-
-                if (_heldModel != null && _isLocal)
-                {
-                    foreach (Renderer r in _heldModel.GetComponentsInChildren<Renderer>())
-                        r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
-                }
+                foreach (Renderer r in slot.Model.GetComponentsInChildren<Renderer>())
+                    r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
             }
+        }
 
-            if (_heldModel != null)
-                _heldModel.SetActive(!swimming);
+        /// <summary>Rebuilds the body meshes when the worn armor changes.</summary>
+        private void UpdateArmor()
+        {
+            AvatarModel.ArmorColors armor = ArmorColorsOf(_equipment);
+            if (armor.SameAs(_armor))
+                return;
+
+            _armor = armor;
+
+            SetMesh(_torso, AvatarModel.Torso(_palette, armor));
+            SetMesh(_head, AvatarModel.Head(_palette, armor));
+            SetMesh(_leftArm, AvatarModel.Arm(_palette, armor));
+            SetMesh(_rightArm, AvatarModel.Arm(_palette, armor));
+            SetMesh(_leftLeg, AvatarModel.Thigh(_palette, armor));
+            SetMesh(_rightLeg, AvatarModel.Thigh(_palette, armor));
+            SetMesh(_leftKnee, AvatarModel.Shin(_palette, armor));
+            SetMesh(_rightKnee, AvatarModel.Shin(_palette, armor));
+        }
+
+        public static AvatarModel.ArmorColors ArmorColorsOf(Gameplay.VisibleEquipment equipment)
+        {
+            Color32? ColorOf(Items.ItemData item) =>
+                item != null ? (Color32)Items.GameItems.ArmorColor(item) : (Color32?)null;
+
+            return new AvatarModel.ArmorColors
+            {
+                Helmet = ColorOf(equipment.Head),
+                Chestplate = ColorOf(equipment.Chest),
+                Leggings = ColorOf(equipment.Legs),
+                Boots = ColorOf(equipment.Feet)
+            };
+        }
+
+        private static void SetMesh(Transform part, ChunkMeshData data)
+        {
+            if (part == null || !part.TryGetComponent(out MeshFilter filter))
+                return;
+
+            Mesh old = filter.sharedMesh;
+
+            var mesh = new Mesh { name = old != null ? old.name : "Avatar Part" };
+            mesh.SetVertices(data.Vertices);
+            mesh.SetNormals(data.Normals);
+            mesh.SetColors(data.Colors);
+            mesh.SetTriangles(data.Triangles, 0, true);
+            filter.sharedMesh = mesh;
+
+            if (old != null)
+                Destroy(old);
         }
 
         private BlockId SurfaceUnderFeet(WorldManager world)

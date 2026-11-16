@@ -32,7 +32,7 @@ namespace Networking
         // Server -> joining client: batch of earlier block changes.
         WorldEdits = 17,
 
-        // Server -> clients: what a player is holding (for hands/avatars).
+        // Server -> clients: what a player holds, carries on the back and wears.
         Equipment = 18,
 
         // Server -> clients: world clock (day/night, clouds), every few seconds.
@@ -48,6 +48,9 @@ namespace Networking
         PlayerEffects = 22,
 
         // Server -> players viewing a chest: its contents (or that it closed).
-        ContainerSnapshot = 23
+        ContainerSnapshot = 23,
+
+        // Server -> other clients: a player swung a hand (attack, mining).
+        PlayerSwing = 24
     }
 }

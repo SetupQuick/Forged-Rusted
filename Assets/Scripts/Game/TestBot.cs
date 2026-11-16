@@ -8,12 +8,16 @@ namespace Game
     /// <summary>
     /// Multiplayer test helper, off unless started with one of these
     /// command-line options (nothing changes in normal play):
-    ///   -bot       fake input: walks in circles, sprints, crouches, jumps
-    ///              and switches hotbar items, so many clients can be
+    ///   -bot       fake input: walks in circles, sprints, crouches, jumps,
+    ///              switches hotbar items, draws its weapons and swings
+    ///              both hands, and half the bots change into iron
+    ///              armor, so many clients can be
     ///              tested on one machine without anyone at the keyboard
     ///              (capped at 30 FPS); add -bot-nojump to leave out jumps;
     ///   -observe   stands still and keeps turning towards the other
-    ///              players (for watching / screenshots of them);
+    ///              players (for watching / screenshots of them); carries
+    ///              a block for the first 90 s, has its weapons drawn
+    ///              from 90 to 130 s, opens the inventory at 130-145 s;
     ///   -statslog  writes FPS, players, RTT, corrections, traffic and the
     ///              number of errors to the log every 5 seconds;
     ///   -netstats  shows the network overlay (F3) from the start.
@@ -47,6 +51,13 @@ namespace Game
         /// <summary>Hotbar slot the bot wants, -1 for no preference.</summary>
         public static int WantedSlot { get; private set; } = -1;
 
+        /// <summary>Bots spend half the time with weapons drawn, swinging both hands in turn.</summary>
+        public static bool WantWeaponsDrawn { get; private set; }
+
+        public static bool SwingRight { get; private set; }
+        public static bool SwingLeft { get; private set; }
+
+        private bool _armorSwapped;
         private bool _statsLog;
         private bool _netStats;
         private bool _noJump;
@@ -71,6 +82,7 @@ namespace Game
             Sprint = Crouch = JumpHeld = JumpPressed = false;
             YawSpeed = Pitch = 0f;
             WantedSlot = -1;
+            WantWeaponsDrawn = SwingRight = SwingLeft = false;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -203,11 +215,51 @@ namespace Game
 
             JumpHeld = !_noJump && t < _nextJump - 1.2f;
 
-            if (t >= _nextSlot)
+            // Every 30 s: 15 s with weapons drawn (swinging right, then
+            // left), 15 s using the hotbar (tools, blocks carried in both hands).
+            WantWeaponsDrawn = (t + _cycleOffset) % 30f >= 15f;
+            SwingRight = WantWeaponsDrawn && Mathf.Repeat(t, 0.9f) < 0.45f;
+            SwingLeft = WantWeaponsDrawn && !SwingRight;
+
+            // Half the bots change into the iron armor from their backpack,
+            // through the same inventory clicks a player makes.
+            if (!_armorSwapped && t > 8f)
+                SwapArmor();
+
+            if (!WantWeaponsDrawn && t >= _nextSlot)
             {
                 _nextSlot = t + 2f + (float)_random.NextDouble() * 2f;
                 WantedSlot = _random.Next(0, 9);
             }
+        }
+
+        private void SwapArmor()
+        {
+            Items.PlayerInventory inventory = Items.PlayerInventory.Local;
+            if (inventory == null || inventory.Container == null)
+                return;
+
+            _armorSwapped = true;
+
+            if (_random.Next(2) == 0)
+                return;
+
+            Items.InventoryContainer container = inventory.Container;
+
+            // Shift-click: take the worn pieces off, then put the iron ones on.
+            for (int slot = Gameplay.InventoryLayout.HeadSlot; slot <= Gameplay.InventoryLayout.FeetSlot; slot++)
+                if (!container[slot].IsEmpty)
+                    inventory.Click(slot, 0, true);
+
+            for (int slot = 0; slot < container.StorageCount; slot++)
+            {
+                Items.ItemStack stack = container[slot];
+                if (!stack.IsEmpty && stack.Item.IsArmor && stack.Item.Id.StartsWith("armor:iron_"))
+                    inventory.Click(slot, 0, true);
+            }
+
+            Debug.Log("TestBot: changed into iron armor (armor points " +
+                      Gameplay.InventoryLayout.ArmorPoints(container) + ").");
         }
 
         private void DriveObserver()
@@ -216,7 +268,27 @@ namespace Game
             Sprint = Crouch = JumpHeld = false;
             YawSpeed = 0f;
             Pitch = 8f;
+
+            // A fixed timeline, so screenshots show each way of holding
+            // things: a block carried in both hands, both weapons drawn,
+            // the inventory screen, then a sword from the hotbar.
+            float t = Time.time;
+            WantWeaponsDrawn = t >= 90f && t < 130f;
+            WantedSlot = WantWeaponsDrawn ? -1 : t < 90f ? 4 : 0;
+
+            bool showInventory = t >= 130f && t < 145f;
+            if (showInventory != _inventoryShown)
+            {
+                GameUI.InventoryUI ui = FindAnyObjectByType<GameUI.InventoryUI>();
+                if (ui != null)
+                {
+                    ui.SetOpen(showInventory);
+                    _inventoryShown = showInventory;
+                }
+            }
         }
+
+        private bool _inventoryShown;
 
         /// <summary>Yaw that faces the middle of the other players (observers), or null.</summary>
         public static float? ObserverYaw(Transform self)

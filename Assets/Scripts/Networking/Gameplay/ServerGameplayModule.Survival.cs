@@ -44,7 +44,7 @@ namespace Networking
             {
                 Spawned = entity => _world.SpawnEntity(entity),
                 Removed = entity => _world.DespawnEntity(entity.Id),
-                PlayerHit = (peer, damage, attacker) => DamagePlayer(peer, damage),
+                PlayerHit = (peer, damage, attacker) => DamagePlayer(peer, damage, armorApplies: true),
                 Died = OnEntityDied
             };
         }
@@ -152,11 +152,20 @@ namespace Networking
             }
         }
 
-        /// <summary>Damages a player (monsters, falls). Returns false if ignored (dead, just hit).</summary>
-        public bool DamagePlayer(uint peerId, float damage)
+        /// <summary>
+        /// Damages a player (monsters, falls). Armor takes part of the
+        /// damage off hits (not falls). Returns false if ignored (dead).
+        /// </summary>
+        public bool DamagePlayer(uint peerId, float damage, bool armorApplies = false)
         {
             if (!_players.TryGetValue(peerId, out PlayerState state) || state.Dead || damage <= 0f)
                 return false;
+
+            if (armorApplies)
+            {
+                float reduction = InventoryLayout.ArmorReduction(InventoryLayout.ArmorPoints(state.Inventory));
+                damage *= 1f - reduction;
+            }
 
             state.Health = Math.Max(0f, state.Health - damage);
             state.SinceDamage = 0f;
@@ -188,9 +197,31 @@ namespace Networking
         // Combat
         // ------------------------------------------------------------
 
-        private void TryAttack(PlayerState state, uint target)
+        /// <summary>
+        /// A swing of one hand (0 = right/main, 1 = left/off - only with
+        /// weapons drawn), hitting a creature if target is one in reach.
+        /// Each hand has its own cooldown, so two weapons hit twice as often.
+        /// </summary>
+        private void TryAttack(PlayerState state, uint target, int hand)
         {
-            if (state.Dead || _entities == null || _now - state.LastAttack < AttackCooldown)
+            if (state.Dead)
+                return;
+
+            if (hand == 1 && !state.WeaponsDrawn)
+                return;
+
+            double last = hand == 1 ? state.LastOffAttack : state.LastAttack;
+            if (_now - last < AttackCooldown)
+                return;
+
+            if (hand == 1)
+                state.LastOffAttack = _now;
+            else
+                state.LastAttack = _now;
+
+            BroadcastSwing(state, hand);
+
+            if (target == 0 || _entities == null)
                 return;
 
             ServerEntity entity = _entities.Find(target);
@@ -205,11 +236,12 @@ namespace Networking
             if ((center - eye).sqrMagnitude > reach * reach)
                 return;
 
-            ItemData held = state.Inventory[state.SelectedSlot].Item;
+            ItemData held = hand == 1
+                ? InventoryLayout.OffHand(state.Inventory, state.WeaponsDrawn).Item
+                : state.MainHandItem;
             float damage = held != null ? Math.Max(1f, held.attackDamage) : 1f;
             damage *= state.Progress.DamageMultiplier;
 
-            state.LastAttack = _now;
             _entities.Damage(entity, damage, state.Peer.Id, eye);
             BreakInvisibility(state);
         }
@@ -298,7 +330,7 @@ namespace Networking
 
         private void TryUse(PlayerState state, int slot)
         {
-            if (state.Dead || slot < 0 || slot >= state.Inventory.Count)
+            if (state.Dead || state.WeaponsDrawn || slot < 0 || slot >= state.Inventory.Count)
                 return;
 
             ItemStack stack = state.Inventory[slot];

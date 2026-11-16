@@ -21,6 +21,7 @@ namespace GameUI
         private Image _background;
         private Outline _frame;
         private TextMeshProUGUI _countText;
+        private TextMeshProUGUI _placeholder;
         private bool _hovered;
         private bool _selected;
 
@@ -69,8 +70,27 @@ namespace GameUI
             return slot;
         }
 
+        /// <summary>Grey text shown while the slot is empty (e.g. "Head" on an armor slot).</summary>
+        public void SetPlaceholder(string text)
+        {
+            if (_placeholder == null)
+            {
+                _placeholder = UiBuilder.Text("Placeholder", transform, 13f, TextAlignmentOptions.Center, UiBuilder.SubtleTextColor);
+                UiBuilder.Stretch(_placeholder.rectTransform);
+                _placeholder.raycastTarget = false;
+                _placeholder.transform.SetAsFirstSibling();
+                _placeholder.transform.SetSiblingIndex(0);
+            }
+
+            _placeholder.text = text;
+            _placeholder.enabled = iconImage == null || !iconImage.enabled;
+        }
+
         public void SetStack(ItemStack stack)
         {
+            if (_placeholder != null)
+                _placeholder.enabled = stack.IsEmpty;
+
             if (stack.IsEmpty)
             {
                 ClearSlot();

@@ -73,12 +73,17 @@ namespace GameUI
             dim.gameObject.AddComponent<ClickCatcher>().Clicked += button => _inventory.DropHeld(oneItem: button == 1);
 
             InventoryContainer container = inventory.Container;
-            int backpackRows = Mathf.CeilToInt((container.Count - container.HotbarSize) / (float)Columns);
+            int backpackRows = Mathf.CeilToInt((container.StorageCount - container.HotbarSize) / (float)Columns);
+            bool hasEquipment = container.Count > container.StorageCount;
 
             float gridWidth = Columns * SlotSize + (Columns - 1) * Spacing;
             float backpackHeight = backpackRows * SlotSize + Mathf.Max(0, backpackRows - 1) * Spacing;
-            float panelWidth = gridWidth + 48f;
-            float panelHeight = 70f + backpackHeight + 30f + SlotSize + 34f;
+
+            // Equipment column on the left: armor, and the two weapon slots.
+            float equipmentWidth = hasEquipment ? 2f * SlotSize + Spacing + 40f : 0f;
+            float panelWidth = gridWidth + 48f + equipmentWidth;
+            float panelHeight = Mathf.Max(70f + backpackHeight + 30f + SlotSize + 34f, 70f + 4f * SlotSize + 3f * Spacing + 60f);
+            float gridX = equipmentWidth * 0.5f;
 
             Image panel = UiBuilder.Image("Panel", dim.rectTransform, UiBuilder.PanelColor, raycast: true);
             UiBuilder.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 20), new Vector2(panelWidth, panelHeight));
@@ -91,20 +96,24 @@ namespace GameUI
 
             TextMeshProUGUI help = UiBuilder.Text("Help", panel.rectTransform, 16, TextAlignmentOptions.TopRight, UiBuilder.SubtleTextColor);
             UiBuilder.Place(help.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-24, -24), new Vector2(520, 30));
-            help.text = "Shift-click: quick move   Drag: spread   Double-click: collect   1-9: to hotbar   Q: drop";
+            help.text = "Shift-click: quick move / equip   Drag: spread   Double-click: collect   1-9: to hotbar   Q: drop   X: draw weapons";
             help.fontSize = 14;
+            help.rectTransform.sizeDelta = new Vector2(panelWidth - 220f, 30f);
 
             // Backpack grid.
-            RectTransform backpack = CreateGrid("Backpack", panel.rectTransform, new Vector2(0, -70), backpackRows);
+            RectTransform backpack = CreateGrid("Backpack", panel.rectTransform, new Vector2(gridX, -70), backpackRows);
 
-            for (int i = container.HotbarSize; i < container.Count; i++)
+            for (int i = container.HotbarSize; i < container.StorageCount; i++)
                 AddSlot(backpack, i);
 
             TextMeshProUGUI hotbarLabel = UiBuilder.Text("Hotbar Label", panel.rectTransform, 16, TextAlignmentOptions.BottomLeft, UiBuilder.SubtleTextColor);
-            UiBuilder.Place(hotbarLabel.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -70 - backpackHeight - 4), new Vector2(200, 24));
+            UiBuilder.Place(hotbarLabel.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24 + equipmentWidth, -70 - backpackHeight - 4), new Vector2(200, 24));
             hotbarLabel.text = "Hotbar";
 
-            RectTransform hotbar = CreateGrid("Hotbar", panel.rectTransform, new Vector2(0, -70 - backpackHeight - 30), 1);
+            if (hasEquipment)
+                BuildEquipment(panel.rectTransform);
+
+            RectTransform hotbar = CreateGrid("Hotbar", panel.rectTransform, new Vector2(gridX, -70 - backpackHeight - 30), 1);
 
             for (int i = 0; i < container.HotbarSize; i++)
                 AddSlot(hotbar, i);
@@ -137,6 +146,44 @@ namespace GameUI
             inventory.HeldChanged += Refresh;
             _root.SetActive(false);
             Refresh();
+        }
+
+        private TextMeshProUGUI _armorText;
+
+        /// <summary>
+        /// Armor slots (head, chest, legs, feet) in a column, and the two
+        /// weapon slots next to them, with the armor total underneath.
+        /// </summary>
+        private void BuildEquipment(RectTransform panel)
+        {
+            const float left = 24f;
+            const float top = -70f;
+            float step = SlotSize + Spacing;
+
+            int[] armor =
+            {
+                Gameplay.InventoryLayout.HeadSlot, Gameplay.InventoryLayout.ChestSlot,
+                Gameplay.InventoryLayout.LegsSlot, Gameplay.InventoryLayout.FeetSlot
+            };
+
+            for (int i = 0; i < armor.Length; i++)
+                AddEquipmentSlot(panel, armor[i], new Vector2(left, top - i * step));
+
+            AddEquipmentSlot(panel, Gameplay.InventoryLayout.MainHandSlot, new Vector2(left + step, top));
+            AddEquipmentSlot(panel, Gameplay.InventoryLayout.OffHandSlot, new Vector2(left + step, top - step));
+
+            _armorText = UiBuilder.Text("Armor", panel, 15, TextAlignmentOptions.TopLeft, UiBuilder.SubtleTextColor);
+            UiBuilder.Place(_armorText.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(left + step, top - 2f * step - 4f), new Vector2(SlotSize + 30f, 90f));
+        }
+
+        private void AddEquipmentSlot(RectTransform panel, int index, Vector2 position)
+        {
+            ItemSlotUI slot = ItemSlotUI.Create(panel, index, SlotSize, interactive: true);
+            UiBuilder.Place((RectTransform)slot.transform, new Vector2(0, 1), new Vector2(0, 1), position, new Vector2(SlotSize, SlotSize));
+            slot.SetPlaceholder(Gameplay.InventoryLayout.SlotName(index));
+            slot.Clicked += OnSlotClicked;
+            slot.HoverChanged += OnSlotHover;
+            _slots.Add(slot);
         }
 
         private void BuildChestPanel(RectTransform parent, float inventoryHeight, float gridWidth)
@@ -428,12 +475,21 @@ namespace GameUI
                 return;
             }
 
-            string description = stack.Item.description;
-            _tooltipText.text = string.IsNullOrEmpty(description)
-                ? $"<b>{stack.Item.DisplayName}</b>"
-                : $"<b>{stack.Item.DisplayName}</b>\n<size=15><color=#B8BCC6>{description}</color></size>";
+            // Name, then what matters for the item: damage, armor, how it is held.
+            ItemData item = stack.Item;
+            var details = new List<string>();
+            if (item.IsWeaponOrTool) details.Add($"Damage {item.attackDamage:0.#}");
+            if (item.IsArmor) details.Add($"Armor +{item.armor:0} ({Gameplay.InventoryLayout.SlotName(EquipSlotIndex(item.equipSlot))})");
+            if (item.healAmount > 0f) details.Add($"Heals {item.healAmount:0}");
+            if (item.ResolvedHoldStyle == HoldStyle.TwoHand) details.Add("Carried with both hands");
+            if (!string.IsNullOrEmpty(item.description)) details.Add(item.description);
 
-            float height = string.IsNullOrEmpty(description) ? 40f : 70f;
+            string description = string.Join("\n", details);
+            _tooltipText.text = string.IsNullOrEmpty(description)
+                ? $"<b>{item.DisplayName}</b>"
+                : $"<b>{item.DisplayName}</b>\n<size=15><color=#B8BCC6>{description}</color></size>";
+
+            float height = 40f + details.Count * 22f;
             _tooltip.sizeDelta = new Vector2(260f, height);
             _tooltip.gameObject.SetActive(true);
             _tooltip.SetAsLastSibling();
@@ -446,6 +502,13 @@ namespace GameUI
 
             foreach (ItemSlotUI slot in _slots)
                 slot.SetStack(_inventory.Container[slot.SlotIndex]);
+
+            if (_armorText != null)
+            {
+                float points = Gameplay.InventoryLayout.ArmorPoints(_inventory.Container);
+                float reduction = Gameplay.InventoryLayout.ArmorReduction(points);
+                _armorText.text = $"Armor <b>{points:0}</b>\n<size=13>-{reduction * 100f:0}% damage\nfrom creatures</size>";
+            }
 
             foreach (ItemSlotUI slot in _chestSlots)
                 slot.SetStack(StackAt(slot.SlotIndex));
@@ -466,6 +529,17 @@ namespace GameUI
                 {
                     _heldCount.text = string.Empty;
                 }
+            }
+        }
+
+        private static int EquipSlotIndex(EquipSlot slot)
+        {
+            switch (slot)
+            {
+                case EquipSlot.Head: return Gameplay.InventoryLayout.HeadSlot;
+                case EquipSlot.Chest: return Gameplay.InventoryLayout.ChestSlot;
+                case EquipSlot.Legs: return Gameplay.InventoryLayout.LegsSlot;
+                default: return Gameplay.InventoryLayout.FeetSlot;
             }
         }
 

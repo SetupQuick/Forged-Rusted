@@ -16,7 +16,8 @@ namespace Gameplay
         // Started hitting a block (the server times the break from here).
         StartBreak = 6,
 
-        // Hit a creature (Target = its network id).
+        // Swing a hand (Button 0 = right/main, 1 = left/off) and hit a
+        // creature (Target = its network id; 0 = swing at nothing).
         Attack = 7,
 
         // Drop the stack in Slot on the ground (Button 1 = whole stack, 0 = one item).
@@ -41,7 +42,10 @@ namespace Gameplay
         DropHeld = 16,          // the cursor stack on the ground (Button 1 = one item)
         OpenContainer = 17,     // Position of a chest
         CloseContainer = 18,
-        ContainerCommand = 19   // Button = ContainerLogic.Command
+        ContainerCommand = 19,  // Button = ContainerLogic.Command
+
+        // Draw (Button 1) or holster (0) the weapons in the weapon slots.
+        DrawWeapons = 20
     }
 
     /// <summary>Abilities triggered through UseAbility (movement ones go through the motor input).</summary>
@@ -110,10 +114,18 @@ namespace Gameplay
             Position = position
         };
 
-        public static PlayerAction AttackEntity(uint networkId) => new PlayerAction
+        /// <param name="hand">0 = right (main) hand, 1 = left (off) hand.</param>
+        public static PlayerAction AttackEntity(uint networkId, int hand = 0) => new PlayerAction
         {
             Type = PlayerActionType.Attack,
-            Target = networkId
+            Target = networkId,
+            Button = (byte)(hand == 1 ? 1 : 0)
+        };
+
+        public static PlayerAction SetWeaponsDrawn(bool drawn) => new PlayerAction
+        {
+            Type = PlayerActionType.DrawWeapons,
+            Button = (byte)(drawn ? 1 : 0)
         };
 
         public static PlayerAction Drop(int slot, bool wholeStack) => new PlayerAction

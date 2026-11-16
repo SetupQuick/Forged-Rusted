@@ -95,11 +95,83 @@ namespace Items
             "............",
         };
 
+        private static readonly string[] Helmet =
+        {
+            "............",
+            "............",
+            "...mmmmmm...",
+            "..mmmmmmmm..",
+            ".mmmmmmmmmm.",
+            ".mmddddddmm.",
+            ".mm......mm.",
+            ".mm......mm.",
+            ".md......dm.",
+            "............",
+            "............",
+            "............",
+        };
+
+        private static readonly string[] Chestplate =
+        {
+            "............",
+            ".mmm....mmm.",
+            ".mmmmmmmmmm.",
+            ".mmmmddmmmm.",
+            "..mmmddmmm..",
+            "..mmmmmmmm..",
+            "..mmmddmmm..",
+            "..mmmmmmmm..",
+            "..mmmmmmmm..",
+            "..dddddddd..",
+            "............",
+            "............",
+        };
+
+        private static readonly string[] Leggings =
+        {
+            "............",
+            "..dddddddd..",
+            "..mmmmmmmm..",
+            "..mmmmmmmm..",
+            "..mmm..mmm..",
+            "..mmm..mmm..",
+            "..mmm..mmm..",
+            "..mmm..mmm..",
+            "..mmm..mmm..",
+            "..ddd..ddd..",
+            "............",
+            "............",
+        };
+
+        private static readonly string[] Boots =
+        {
+            "............",
+            "............",
+            "............",
+            "............",
+            "..mm....mm..",
+            "..mm....mm..",
+            "..mm....mm..",
+            "mmmm..mmmm..",
+            "dddd..dddd..",
+            "............",
+            "............",
+            "............",
+        };
+
         /// <summary>The shape for an item, or null (use the default tile).</summary>
         public static string[] For(ItemData item)
         {
             if (item == null)
                 return null;
+
+            switch (item.equipSlot)
+            {
+                case EquipSlot.Head: return Helmet;
+                case EquipSlot.Chest: return Chestplate;
+                case EquipSlot.Legs: return Leggings;
+                case EquipSlot.Feet: return Boots;
+            }
 
             switch (item.toolType)
             {
@@ -115,7 +187,10 @@ namespace Items
         /// <summary>Colour of one shape pixel (alpha 0 = empty).</summary>
         public static Color32 ColorOf(char pixel, ItemData item)
         {
-            Color material = item.toolType != ToolType.None ? GameItems.ToolColor(item) : FoodColor(item);
+            Color material =
+                item.IsArmor ? GameItems.ArmorColor(item) :
+                item.toolType != ToolType.None ? GameItems.ToolColor(item) :
+                FoodColor(item);
 
             switch (pixel)
             {

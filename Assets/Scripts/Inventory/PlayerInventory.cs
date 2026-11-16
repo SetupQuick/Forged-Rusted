@@ -64,6 +64,26 @@ namespace Items
         public ItemStack SelectedStack =>
             Container == null ? ItemStack.Empty : Container[SelectedSlot];
 
+        /// <summary>
+        /// Weapons drawn (X): the hands hold the weapon slots and both mouse
+        /// buttons attack. Otherwise the right hand holds the hotbar item.
+        /// </summary>
+        public bool WeaponsDrawn { get; private set; }
+
+        /// <summary>What the right hand holds now (weapon or hotbar item).</summary>
+        public ItemStack MainHandStack => InventoryLayout.MainHand(Container, SelectedSlot, WeaponsDrawn);
+
+        /// <summary>What the left hand holds now (the off-hand weapon while drawn).</summary>
+        public ItemStack OffHandStack => InventoryLayout.OffHand(Container, WeaponsDrawn);
+
+        /// <summary>What this player shows (hands, back, armor) - the same as others see.</summary>
+        public VisibleEquipment Visible => VisibleEquipment.From(Container, SelectedSlot, WeaponsDrawn);
+
+        public event Action<bool> WeaponsDrawnChanged;
+
+        /// <summary>A hand swung (0 = right, 1 = left), for the arm animation.</summary>
+        public event Action<int> Swung;
+
         /// <summary>True when the server decides what the inventory holds.</summary>
         public bool IsNetworked => _network != null;
 
@@ -279,7 +299,8 @@ namespace Items
 
             PlayerAction action = PlayerAction.Break(voxel);
             action.PredictedBlock = block;
-            action.Slot = (byte)SelectedSlot; // client-side: which tool broke it (for the drop)
+            // Client-side: which tool broke it (for the drop).
+            action.Slot = (byte)InventoryLayout.MainHandIndex(SelectedSlot, WeaponsDrawn);
 
             return Perform(action);
         }
@@ -288,14 +309,48 @@ namespace Items
         // Combat, items on the ground, classes and abilities
         // ------------------------------------------------------------
 
-        /// <summary>Plays the hand swing without an action (e.g. attacking).</summary>
-        public void NotifySwing() => ActionPerformed?.Invoke(PlayerActionType.Attack);
+        /// <summary>Plays the hand swing without an action.</summary>
+        public void NotifySwing(int hand = 0) => Swung?.Invoke(hand == 1 ? 1 : 0);
 
-        /// <summary>Hits a creature (by its network id).</summary>
-        public void AttackEntity(uint networkId)
+        /// <summary>
+        /// Swings a hand (0 = right, 1 = left - only with weapons drawn)
+        /// and hits the creature with this network id (0 = nothing).
+        /// Others see the swing.
+        /// </summary>
+        public void AttackEntity(uint networkId, int hand = 0)
         {
-            if (networkId != 0)
-                Perform(PlayerAction.AttackEntity(networkId));
+            if (hand == 1 && !WeaponsDrawn)
+                return;
+
+            if (!IsNetworked && networkId == 0)
+            {
+                NotifySwing(hand);
+                return;
+            }
+
+            if (Perform(PlayerAction.AttackEntity(networkId, hand)))
+                NotifySwing(hand);
+        }
+
+        /// <summary>Draws (or puts away) the weapons from the weapon slots.</summary>
+        public void SetWeaponsDrawn(bool drawn)
+        {
+            if (Container == null || drawn == WeaponsDrawn)
+                return;
+
+            WeaponsDrawn = drawn;
+
+            if (_network != null)
+            {
+                PlayerAction action = PlayerAction.SetWeaponsDrawn(drawn);
+                if (_network.Send(ref action) != 0)
+                    _pending.Add(action);
+            }
+
+            WeaponsDrawnChanged?.Invoke(drawn);
+
+            if (drawn && Container[InventoryLayout.MainHandSlot].IsEmpty && Container[InventoryLayout.OffHandSlot].IsEmpty)
+                GameHud.Instance?.ShowMessage("No weapons equipped - put them in the hand slots (Tab)");
         }
 
         /// <summary>Drops one item (or the whole stack) from a slot on the ground.</summary>
@@ -317,7 +372,7 @@ namespace Items
         public void UseSelected()
         {
             ItemStack stack = SelectedStack;
-            if (stack.IsEmpty || stack.Item.healAmount <= 0f)
+            if (WeaponsDrawn || stack.IsEmpty || stack.Item.healAmount <= 0f)
                 return;
 
             Perform(PlayerAction.Use(SelectedSlot));
@@ -344,7 +399,7 @@ namespace Items
         {
             WorldManager world = WorldManager.Active;
 
-            if (world == null || !world.IsReady)
+            if (world == null || !world.IsReady || WeaponsDrawn)
                 return false;
 
             if (!InventoryLogic.TryGetPlaceableBlock(Container, SelectedSlot, out BlockId block))
@@ -376,7 +431,10 @@ namespace Items
             ApplyWorldEffect(action);
 
             if (action.Type == PlayerActionType.BreakBlock || action.Type == PlayerActionType.PlaceBlock)
+            {
                 ActionPerformed?.Invoke(action.Type);
+                Swung?.Invoke(0);
+            }
 
             return true;
         }
@@ -504,10 +562,21 @@ namespace Items
             int size = Container.HotbarSize;
             index = ((index % size) + size) % size;
 
+            // Picking a hotbar item puts the weapons away (the server does
+            // the same on SelectSlot).
             if (index == SelectedSlot)
+            {
+                SetWeaponsDrawn(false);
                 return;
+            }
 
             SelectedSlot = index;
+            if (WeaponsDrawn)
+            {
+                WeaponsDrawn = false;
+                WeaponsDrawnChanged?.Invoke(false);
+            }
+
             SelectedSlotChanged?.Invoke(index);
 
             // The server shows other players what we are holding.
@@ -525,11 +594,18 @@ namespace Items
             if (Game.TestBot.Active && Game.TestBot.WantedSlot >= 0 && Game.TestBot.WantedSlot != SelectedSlot)
                 SelectSlot(Game.TestBot.WantedSlot);
 
+            if (Game.TestBot.Active && Game.TestBot.WantWeaponsDrawn != WeaponsDrawn)
+                SetWeaponsDrawn(Game.TestBot.WantWeaponsDrawn);
+
             Keyboard keyboard = Keyboard.current;
+
+            // X draws / puts away the weapons.
+            if (keyboard != null && keyboard.xKey.wasPressedThisFrame)
+                SetWeaponsDrawn(!WeaponsDrawn);
 
             // Q drops one of the held item, Ctrl+Q the whole stack.
             if (keyboard != null && keyboard.qKey.wasPressedThisFrame)
-                DropFromSlot(SelectedSlot, keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed);
+                DropFromSlot(InventoryLayout.MainHandIndex(SelectedSlot, WeaponsDrawn), keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed);
 
             if (keyboard != null)
             {

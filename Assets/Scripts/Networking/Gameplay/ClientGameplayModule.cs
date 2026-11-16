@@ -25,15 +25,27 @@ namespace Networking
         private readonly ClientMessageRouter _router;
         private readonly Func<IGameplayWorld> _world;
         private readonly List<BlockChange> _buffer = new List<BlockChange>();
-        private readonly Dictionary<uint, ItemData> _heldByPeer = new Dictionary<uint, ItemData>();
+        private readonly Dictionary<uint, VisibleEquipment> _equipmentByPeer = new Dictionary<uint, VisibleEquipment>();
+        private readonly Dictionary<uint, float> _rightSwingByPeer = new Dictionary<uint, float>();
+        private readonly Dictionary<uint, float> _leftSwingByPeer = new Dictionary<uint, float>();
 
-        /// <summary>(peer id, item now held or null) - for other players' avatars.</summary>
-        public event Action<uint, ItemData> HeldItemChanged;
+        /// <summary>(peer id, what they now hold and wear) - for other players' avatars.</summary>
+        public event Action<uint, VisibleEquipment> EquipmentChanged;
 
-        /// <summary>What another player is holding, as last told by the server.</summary>
-        public ItemData GetHeldItem(uint peerId)
+        /// <summary>What another player holds and wears, as last told by the server.</summary>
+        public VisibleEquipment GetEquipment(uint peerId)
         {
-            return _heldByPeer.TryGetValue(peerId, out ItemData item) ? item : null;
+            return _equipmentByPeer.TryGetValue(peerId, out VisibleEquipment equipment) ? equipment : default;
+        }
+
+        /// <summary>What another player holds in the right hand.</summary>
+        public ItemData GetHeldItem(uint peerId) => GetEquipment(peerId).RightHand;
+
+        /// <summary>Time.time of another player's last swing with a hand (0 right, 1 left), or -1.</summary>
+        public float GetLastSwing(uint peerId, int hand)
+        {
+            Dictionary<uint, float> swings = hand == 1 ? _leftSwingByPeer : _rightSwingByPeer;
+            return swings.TryGetValue(peerId, out float time) ? time : -1f;
         }
         private uint _nextSequence = 1;
         private bool _disposed;
@@ -79,6 +91,7 @@ namespace Networking
             _router.Register(NetworkMessageType.PlayerStatus, OnStatus);
             _router.Register(NetworkMessageType.PlayerEffects, OnEffects);
             _router.Register(NetworkMessageType.ContainerSnapshot, OnContainer);
+            _router.Register(NetworkMessageType.PlayerSwing, OnSwing);
         }
 
         /// <summary>(open, chest position, contents) - a chest window opened, changed or closed.</summary>
@@ -140,11 +153,19 @@ namespace Networking
 
         private void OnEquipment(byte[] payload)
         {
-            if (!GameplayMessages.TryReadEquipment(payload, out uint peerId, out ItemData held))
+            if (!GameplayMessages.TryReadEquipment(payload, out uint peerId, out VisibleEquipment equipment))
                 return;
 
-            _heldByPeer[peerId] = held;
-            HeldItemChanged?.Invoke(peerId, held);
+            _equipmentByPeer[peerId] = equipment;
+            EquipmentChanged?.Invoke(peerId, equipment);
+        }
+
+        private void OnSwing(byte[] payload)
+        {
+            if (!GameplayMessages.TryReadSwing(payload, out uint peerId, out int hand))
+                return;
+
+            (hand == 1 ? _leftSwingByPeer : _rightSwingByPeer)[peerId] = Time.time;
         }
 
         /// <summary>Sends an action; returns its sequence number (0 if not connected).</summary>
@@ -218,6 +239,7 @@ namespace Networking
             _router.Unregister(NetworkMessageType.PlayerStatus, OnStatus);
             _router.Unregister(NetworkMessageType.PlayerEffects, OnEffects);
             _router.Unregister(NetworkMessageType.ContainerSnapshot, OnContainer);
+            _router.Unregister(NetworkMessageType.PlayerSwing, OnSwing);
         }
 
         private void OnBlockChanged(byte[] payload)
