@@ -1,6 +1,6 @@
 // Offline režim: celá hra se uloží do telefonu a běží i bez internetu.
 // Při každé úpravě hry zvyš číslo verze, aby si telefon stáhl novou verzi.
-const CACHE = 'zimni-chata-3d-v1';
+const CACHE = 'zimni-chata-3d-v2';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
   'js/main.js', 'js/build.js', 'js/tex.js',

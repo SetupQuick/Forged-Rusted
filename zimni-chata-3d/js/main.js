@@ -7,7 +7,7 @@ const SAVE = 'zimni-chata-3d-v1';
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // ------------------------------------------------------------------ stav
-function fresh() { return { room: 'obyvak', yaw: 0, view: 'N', inv: [], flags: {}, pbox: 0, lock: [0, 0, 0, 0], uvOn: false }; }
+function fresh() { return { room: 'obyvak', yaw: 0, pitch: -0.08, view: 'center', inv: [], flags: {}, pbox: 0, lock: [0, 0, 0, 0], uvOn: false }; }
 // Automatické ukládání: po každé akci se stav zapíše do telefonu (hlavní + záložní kopie).
 function loadSave() {
   for (const key of [SAVE, SAVE + '.bak']) {
@@ -51,11 +51,12 @@ function resize() {
 }
 
 // ------------------------------------------------------------------ pohledy
-const WALLS = ['N', 'E', 'S', 'W'];
+// Hráč stojí uprostřed místnosti a jen se rozhlíží (přejetím prstu). Klepnutím na věc se k ní přiblíží.
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-function wallCam(room, yaw) {
-  const c = ROOMS[room].center, d = V3(Math.sin(yaw), 0, -Math.cos(yaw));
-  return { pos: c.clone().addScaledVector(d, -0.9).setY(1.45), look: c.clone().addScaledVector(d, 2.5).setY(1.2) };
+const EYE = 1.5, PITCH_MIN = -0.55, PITCH_MAX = 0.35;
+function centerCam(room, yaw, pitch) {
+  const pos = ROOMS[room].center.clone().setY(EYE), cp = Math.cos(pitch);
+  return { pos, look: pos.clone().add(V3(Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp)) };
 }
 const CLOSE = {
   rimsa:      { wall: 'N', pos: [0.25, 1.5, -1.0], look: [0.25, 1.28, -2.1] },
@@ -71,8 +72,7 @@ const CLOSE = {
   dvereDilna: { wall: 'W', pos: [-1.1, 1.35, 1.35], look: [-2.5, 1.1, 1.3] },
   zamek:      { wall: 'W', parent: 'dvereDilna', pos: [-2.05, 1.07, 0.98], look: [-2.42, 1.02, 0.98] },
 };
-const isWall = v => WALLS.includes(v);
-function curWall() { return isWall(S.view) ? S.view : CLOSE[S.view].wall; }
+const isCenter = () => S.view === 'center';
 
 // ------------------------------------------------------------------ animace
 const tweens = [];
@@ -84,32 +84,34 @@ function moveCam(pos, look, dur = 0.7, done) {
   busy = true;
   tween(dur, e => { camPos.lerpVectors(p0, pos, e); camLook.lerpVectors(l0, look, e); }, () => { busy = false; done && done(); });
 }
-function goWall(yaw, dur = 0.6) {
-  const y0 = S.yaw, from = isWall(S.view);
-  S.yaw = yaw; S.view = WALLS[((Math.round(yaw / (Math.PI / 2)) % 4) + 4) % 4]; save(); hud();
-  if (from) {
-    busy = true;
-    tween(dur, e => { const c = wallCam(S.room, y0 + (yaw - y0) * e); camPos.copy(c.pos); camLook.copy(c.look); }, () => { busy = false; });
-  } else { const c = wallCam(S.room, yaw); moveCam(c.pos, c.look, dur); }
+function goCenter(dur = 0.7) {
+  S.view = 'center'; save(); hud();
+  const c = centerCam(S.room, S.yaw, S.pitch); moveCam(c.pos, c.look, dur);
+}
+function lookAt(yaw, pitch = S.pitch) {            // okamžité natočení (rozhlížení)
+  S.yaw = yaw; S.pitch = THREE.MathUtils.clamp(pitch, PITCH_MIN, PITCH_MAX);
+  const c = centerCam(S.room, S.yaw, S.pitch); camPos.copy(c.pos); camLook.copy(c.look);
 }
 function goClose(id) {
-  const c = CLOSE[id]; S.view = id; save(); hud();
+  // aby se po návratu koukal stejným směrem jako na detail
+  const c = CLOSE[id], d = V3(...c.look).sub(ROOMS[S.room].center.clone().setY(EYE));
+  S.yaw = Math.atan2(d.x, -d.z); S.pitch = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), PITCH_MIN, PITCH_MAX);
+  S.view = id; save(); hud();
   moveCam(V3(...c.pos), V3(...c.look), 0.7);
 }
 function back() {
-  if (busy) return;
-  if (isWall(S.view)) return;
+  if (busy || isCenter()) return;
   const c = CLOSE[S.view];
-  if (c.parent) return goClose(c.parent);
-  goWall(S.yaw);
+  if (c && c.parent) return goClose(c.parent);
+  goCenter();
 }
 function goRoom(room) {
   const door = V3(-2.55, 1.45, 1.4);
   const toDilna = room === 'dilna';
   busy = true;
   moveCam(door.clone().setX(toDilna ? -2.2 : -2.9), V3(toDilna ? -6 : 1, 1.4, 1.4), 0.6, () => {
-    S.room = room; S.yaw = toDilna ? Math.PI * 1.5 : Math.PI * 0.5; S.view = toDilna ? 'W' : 'E'; save();
-    const c = wallCam(room, S.yaw); moveCam(c.pos, c.look, 0.9, () => { hud(); say(toDilna ? 'Dílna. Voní to tu pilinami a strojovým olejem.' : 'Zpátky v obýváku.'); });
+    S.room = room; S.yaw = toDilna ? Math.PI * 1.5 : Math.PI * 0.5; S.pitch = -0.08; S.view = 'center'; save();
+    const c = centerCam(room, S.yaw, S.pitch); moveCam(c.pos, c.look, 0.9, () => { hud(); say(toDilna ? 'Dílna. Voní to tu pilinami a strojovým olejem.' : 'Zpátky v obýváku.'); });
   });
   hud();
 }
@@ -118,17 +120,20 @@ function goRoom(room) {
 let toastT;
 function say(html, ms = 3800) { const t = $('#toast'); t.innerHTML = html; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
 function hud() {
-  const wall = isWall(S.view);
-  $('#left').classList.toggle('hidden', !wall); $('#right').classList.toggle('hidden', !wall);
-  $('#back').classList.toggle('hidden', wall);
+  $('#back').classList.toggle('hidden', isCenter());
   $('#roomName').textContent = ROOMS[S.room].name;
   renderInv();
   $('#mode').classList.toggle('hidden', !S.uvOn && mode !== 'lupa');
   $('#mode').innerHTML = mode === 'lupa' ? '🔍 Lupa: klepni na místo, které chceš prozkoumat' : '🟣 UV světlo svítí – klepni sem pro vypnutí';
   document.body.classList.toggle('uv', !!S.uvOn);
 }
-$('#left').onclick = () => { if (!busy) goWall(S.yaw - Math.PI / 2); };
-$('#right').onclick = () => { if (!busy) goWall(S.yaw + Math.PI / 2); };
+// klávesnice (pro zkoušení na počítači)
+addEventListener('keydown', e => {
+  if (!isCenter() || busy) return;
+  if (e.key === 'ArrowLeft') lookAt(S.yaw - 0.25); if (e.key === 'ArrowRight') lookAt(S.yaw + 0.25);
+  if (e.key === 'ArrowUp') lookAt(S.yaw, S.pitch + 0.1); if (e.key === 'ArrowDown') lookAt(S.yaw, S.pitch - 0.1);
+  if (e.key === 'Escape') back();
+});
 $('#back').onclick = back;
 $('#mode').onclick = () => { if (S.uvOn) setUV(false); mode = null; hud(); };
 
@@ -221,17 +226,29 @@ function onTap(x, y) {
     const hs = HOT[id]; if (!hs) return;
     // z dílny jdou otevřené dveře zpět
     if (S.room === 'dilna') return id === 'dvereDilna' ? hs.act() : null;
-    const walls = [].concat(hs.wall);
-    if (!walls.includes(curWall())) return;
     // nejdřív přiblížit, teprve pak jednat (z podřízeného detailu se jedná rovnou)
     const inside = S.view === hs.zoom || (CLOSE[S.view] && CLOSE[S.view].parent === hs.zoom);
     if (hs.zoom && !inside) return goClose(hs.zoom);
     return hs.act();
   }
 }
-let down = null;
-canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
-canvas.addEventListener('pointerup', e => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 10) onTap(e.clientX, e.clientY); down = null; });
+// Rozhlížení: táhni prstem (s doběhem), klepnutí = prozkoumat.
+let down = null, lastP = null, vel = 0, dragged = 0;
+const radPerPx = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect) / innerWidth;
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); down = [e.clientX, e.clientY]; lastP = [e.clientX, e.clientY]; vel = 0; dragged = 0; });
+canvas.addEventListener('pointermove', e => {
+  if (!down) return;
+  const dx = e.clientX - lastP[0], dy = e.clientY - lastP[1]; lastP = [e.clientX, e.clientY];
+  dragged += Math.abs(dx) + Math.abs(dy);
+  if (!isCenter() || busy || dragged < 6) return;
+  const k = radPerPx();
+  lookAt(S.yaw - dx * k, S.pitch + dy * k);
+  vel = -dx * k;
+});
+canvas.addEventListener('pointerup', e => {
+  if (down && dragged < 10) onTap(e.clientX, e.clientY);
+  down = null; save();
+});
 
 // ------------------------------------------------------------------ lupa
 function magnify() {
@@ -380,8 +397,8 @@ function restore() {
   if (S.flags.took_hlavolam) W.parts.pboxRoom.visible = false;
   if (S.flags.drawer) W.parts.drawer.position.x = -0.46;
   if (S.flags.lockOpen) openDoorAnim(false);
-  if (!isWall(S.view)) S.view = WALLS[((Math.round(S.yaw / (Math.PI / 2)) % 4) + 4) % 4];
-  const c = wallCam(S.room, S.yaw); camPos.copy(c.pos); camLook.copy(c.look);
+  S.view = 'center'; if (typeof S.pitch !== 'number') S.pitch = -0.08;
+  const c = centerCam(S.room, S.yaw, S.pitch); camPos.copy(c.pos); camLook.copy(c.look);
   if (S.uvOn) setUV(true);
 }
 
@@ -394,6 +411,7 @@ function loop() {
     if (tw.t >= tw.dur) { tweens.splice(i, 1); tw.done && tw.done(); }
   }
   W.anim.forEach(f => f(t, dt));
+  if (!down && Math.abs(vel) > 0.0004 && isCenter() && !busy) { lookAt(S.yaw + vel); vel *= 0.9; }
   camera.position.copy(camPos); camera.lookAt(camLook);
   renderer.render(scene, camera);
   inspector.render();
@@ -412,7 +430,7 @@ $('#start').onclick = async () => {
     try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch (e) { /* nevadí */ }
   }
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* nic */ }
-  if (!hadSave) say('Šipkami po stranách se otáčíš, klepnutím na věci je přiblížíš a sebereš.', 5000);
+  if (!hadSave) say('👆 Rozhlížej se přejetím prstu. Klepni na věc, kterou chceš prozkoumat.', 6000);
 };
 // instalace jako aplikace (Android / Chrome)
 let installEvt = null;
@@ -425,5 +443,5 @@ function screenOfHot(id) {
   if (!m) return null; const v = new THREE.Vector3(); m.getWorldPosition(v); v.project(camera);
   return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
 }
-window.__game = { THREE, scene, S, goClose, goWall, onTap, inspector, HOT, camera, W, screenOfHot, get busy() { return busy; } };
+window.__game = { THREE, scene, S, goClose, goCenter, lookAt, onTap, inspector, HOT, camera, W, screenOfHot, get busy() { return busy; } };
 loop();
