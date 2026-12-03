@@ -1,6 +1,6 @@
 # Zimní chata – vánoční únikovka 🎄
 
-Úniková hra (escape room) do mobilu, celá v češtině. Jedna místnost, osm na sebe navazujících hlavolamů:
+Úniková hra (escape room) do mobilu, celá v češtině. Jedna místnost, devět na sebe navazujících hlavolamů:
 
 | Kde | Hlavolam | Odměna |
 |---|---|---|
@@ -8,6 +8,7 @@
 | Zásuvka stolu | odemknout klíčkem | dědečkův zápisník s nápovědami |
 | Kyvadlové hodiny | nastavit správný čas (hádanka ze zápisníku) | kartička 🔔 8 |
 | Knihovna | seřadit knihy podle roku vydání | kartička ❄️ 6 + skryté heslo |
+| Rodinné album (křeslo) | otázky k rodinným fotkám | kartička 🎁 4 |
 | Stromeček | „zhasínání světel“: žárovka přepíná i sousedy | kartička 🕯️ 1 |
 | Obraz nad krbem | natočit 9 dílků obrazu | odhalí trezor |
 | Trezor | kód z kartiček podle symbolů na dvířkách | kryptex |
@@ -17,12 +18,20 @@ Postup se ukládá automaticky v telefonu. Hra funguje i bez internetu. Tlačít
 
 <details><summary>Řešení (spoilery!)</summary>
 
-hodiny 7:15 · knihy 1823 → 1925 · kód trezoru 8361 · kryptex KOLEDA
+hodiny 7:15 · knihy 1823 → 1925 · kód trezoru 83461 (bez alba 8361) · kryptex KOLEDA
 </details>
 
-## Osobní věnování
+## Osobní věnování a rodinné fotky
 
-Texty na úvodní obrazovce a dopis na konci se mění v souboru **`config.js`**.
+Všechno osobní je v souboru **`config.js`**:
+
+- texty na úvodní obrazovce a dopis na konci,
+- **rodinné album**: fotky (do složky `fotky/`), otázky, uznávané odpovědi a nápověda.
+  Fotky z alba visí i na zdi nad křeslem. Po několika špatných pokusech album odpověď prozradí,
+  takže se hráč nikdy nezasekne. Prázdné album = rodinný koutek zmizí a trezor má 4 číslice.
+- volitelně fotka místo obrázku na krabičce, místo obrazu nad krbem a fotka u dopisu.
+
+Fotky stačí kolem 1000 px na delší straně (JPG do ~300 kB), aby se hra rychle stahovala.
 
 ## Vyzkoušení na počítači
 

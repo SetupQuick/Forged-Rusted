@@ -170,3 +170,17 @@ button { font: inherit; color: inherit; touch-action: manipulation; cursor: poin
   opacity: .8; animation: snow linear infinite; }
 @keyframes snow { to { transform: translate(30px, 110vh); } }
 .menu-list .btn { display: block; width: 100%; text-align: left; margin: 8px 0 0; }
+
+/* rodinné album */
+.polaroid { background: #fbf7ee; padding: 10px 10px 6px; margin: 8px auto 4px; max-width: 340px;
+  box-shadow: 0 8px 22px #000a; transform: rotate(-1.2deg); border-radius: 2px; }
+.polaroid img { width: 100%; max-height: 46dvh; object-fit: contain; display: block; background: #222; }
+.polaroid .cap { color: #3a2a1c; font-style: italic; text-align: center; padding: 6px 0 2px; font-size: 16px; min-height: 1em; }
+.album-n { color: var(--muted); font-size: 14px; margin-top: 8px; }
+.answer { display: flex; gap: 8px; align-items: stretch; }
+.answer input { flex: 1; min-width: 0; font: inherit; font-size: 18px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--gold); background: #1b1210; color: var(--ink); user-select: text; -webkit-user-select: text; }
+.answer .btn { margin: 0; }
+.btn:disabled { opacity: .35; }
+.endphoto { width: 100%; max-height: 40vh; object-fit: cover; border: 8px solid #fbf7ee; border-bottom-width: 26px;
+  box-shadow: 0 10px 30px #0008; transform: rotate(1.5deg); margin-top: 10px; }

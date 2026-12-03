@@ -1,10 +1,17 @@
 // Offline režim: všechny soubory hry se uloží do telefonu.
 // Při každé změně hry zvyš číslo verze, aby si telefon stáhl novou verzi.
-const CACHE = 'zimni-chata-v1';
+const CACHE = 'zimni-chata-v2';
 const FILES = [
   './', 'index.html', 'style.css', 'game.js', 'config.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
+// Fotky z config.js se také uloží, aby hra fungovala bez internetu.
+try {
+  importScripts('config.js');
+  const D = self.DAREK || {};
+  (D.album || []).forEach(a => a && a.fotka && FILES.push(a.fotka));
+  [D.fotkaKrabicka, D.fotkaObraz, D.fotkaKonec].forEach(f => f && FILES.push(f));
+} catch (e) { /* bez fotek */ }
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });

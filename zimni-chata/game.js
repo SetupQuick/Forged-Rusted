@@ -22,8 +22,17 @@ const BOOKS = [
   { t: 'Almanach hlavolamů', y: 1925, c: '#7a4a24' },
 ];
 const CLOCK_ANSWER = 7 * 60 + 15;             // 7:15
-const SAFE_SYMS = ['🔔', '⭐', '❄️', '🕯️'];
-const SAFE_CODE = [8, 3, 6, 1];
+const ALBUM = Array.isArray(CFG.album) ? CFG.album.filter(a => a && a.otazka && a.odpovedi && a.odpovedi.length) : [];
+const ALBUM_ON = ALBUM.length > 0;
+const ALBUM_REVEAL_AFTER = 3;                  // po tolika chybách (a s nápovědou) jde odpověď prozradit
+// Trezor: s albem má pět symbolů, bez alba čtyři.
+const SAFE_SYMS = ALBUM_ON ? ['🔔', '⭐', '🎁', '❄️', '🕯️'] : ['🔔', '⭐', '❄️', '🕯️'];
+const SAFE_CODE = ALBUM_ON ? [8, 3, 4, 6, 1] : [8, 3, 6, 1];
+const CARD_IDS = ['k_hvezda', 'k_zvonek', 'k_svicka', 'k_vlocka'].concat(ALBUM_ON ? ['k_darek'] : []);
+const RW = ALBUM_ON ? 1370 : 1200;             // šířka místnosti v SVG jednotkách
+const RH = 700;
+function norm(s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 const CRYPT_WORD = 'KOLEDA';
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -34,6 +43,7 @@ const ITEMS = {
   k_zvonek: { name: 'Kartička se zvonkem', card: ['🔔', 8] },
   k_svicka: { name: 'Kartička se svíčkou', card: ['🕯️', 1] },
   k_vlocka: { name: 'Kartička s vločkou', card: ['❄️', 6] },
+  k_darek:  { name: 'Kartička s dárkem', card: ['🎁', 4] },
   kryptex:  { name: 'Kryptex', icon: '📜', open: () => openCryptex() },
   klic:     { name: 'Velký železný klíč', icon: '🗝️', desc: 'Těžký, starý železný klíč. Vypadá jako od vchodových dveří!' },
 };
@@ -55,7 +65,7 @@ function pressLights(arr, i) { for (const j of NB[i]) arr[j] = !arr[j]; }
 function fresh() {
   return { v: 1, started: false, finished: false, playMs: 0, inv: [], flags: {},
     slide: null, lights: null, clock: 10 * 60 + 50, books: null, rot: null,
-    safe: [0, 0, 0, 0], crypt: null, sound: true, nums: false, seenIntroTip: false };
+    safe: [0, 0, 0, 0, 0], crypt: null, album: null, sound: true, nums: false, seenIntroTip: false };
 }
 function load() {
   try {
@@ -87,6 +97,8 @@ function initPuzzles() {
   if (!S.books) S.books = [4, 5, 0, 3, 1, 2];
   if (!S.rot) S.rot = [1, 3, 2, 2, 1, 3, 3, 1, 2];
   if (!S.crypt) S.crypt = [3, 14, 7, 20, 1, 9];
+  while (S.safe.length < SAFE_CODE.length) S.safe.push(0);
+  if (!S.album) S.album = { ok: [], tries: [], hint: [], page: 0 };
   save();
 }
 
@@ -217,15 +229,15 @@ function roomSVG() {
   </defs>`;
 
   // stěna, strop, podlaha
-  s += `<rect width="1200" height="565" fill="url(#rWall)"/><rect width="1200" height="565" fill="url(#rPaper)"/>
-    <rect width="1200" height="30" fill="#1e140f"/><rect y="30" width="1200" height="6" fill="#140d0a"/>
-    <rect y="560" width="1200" height="140" fill="url(#rFloor)"/>`;
+  s += `<rect width="${RW}" height="565" fill="url(#rWall)"/><rect width="${RW}" height="565" fill="url(#rPaper)"/>
+    <rect width="${RW}" height="30" fill="#1e140f"/><rect y="30" width="${RW}" height="6" fill="#140d0a"/>
+    <rect y="560" width="${RW}" height="140" fill="url(#rFloor)"/>`;
   for (let i = 0; i < 5; i++) {
     const y = 560 + i * 28;
-    s += `<line x1="0" y1="${y + 28}" x2="1200" y2="${y + 28}" stroke="#24150b" stroke-width="2"/>`;
-    for (let x = (i % 2) * 90 + 40; x < 1200; x += 180) s += `<line x1="${x}" y1="${y}" x2="${x}" y2="${y + 28}" stroke="#24150b" stroke-width="2"/>`;
+    s += `<line x1="0" y1="${y + 28}" x2="${RW}" y2="${y + 28}" stroke="#24150b" stroke-width="2"/>`;
+    for (let x = (i % 2) * 90 + 40; x < RW; x += 180) s += `<line x1="${x}" y1="${y}" x2="${x}" y2="${y + 28}" stroke="#24150b" stroke-width="2"/>`;
   }
-  s += `<rect y="550" width="1200" height="12" fill="#2b1a10"/>
+  s += `<rect y="550" width="${RW}" height="12" fill="#2b1a10"/>
     <ellipse cx="160" cy="628" rx="150" ry="42" fill="#7a1f1f"/>
     <ellipse cx="160" cy="628" rx="124" ry="31" fill="none" stroke="#d9a74a" stroke-width="4" stroke-dasharray="10 6"/>`;
 
@@ -268,7 +280,7 @@ function roomSVG() {
       s += `<circle cx="150" cy="172" r="26" fill="#2d3238"/><circle cx="150" cy="172" r="18" fill="#5c646d"/>
         <line x1="150" y1="172" x2="150" y2="156" stroke="#ddd" stroke-width="3"/>
         <rect x="190" y="160" width="12" height="26" rx="4" fill="#2d3238"/>
-        <text x="150" y="232" text-anchor="middle" font-size="14">🔔⭐❄️🕯️</text>`;
+        <text x="150" y="232" text-anchor="middle" font-size="${SAFE_SYMS.length > 4 ? 12 : 14}">${SAFE_SYMS.join('')}</text>`;
     } else {
       s += `<rect x="92" y="122" width="116" height="116" fill="#0e0b0a"/><rect x="92" y="200" width="116" height="5" fill="#3d434a"/>
         <polygon points="218,112 248,98 248,262 218,248" fill="#6b737c" stroke="#2d3238" stroke-width="2"/>`;
@@ -356,8 +368,11 @@ function roomSVG() {
       <rect x="1014" y="504" width="32" height="24" fill="#2a7a44"/><rect x="1026" y="504" width="8" height="24" fill="#e7b74e"/>
     </g>`;
 
-  // --- dveře ---
-  s += `<g class="hot" data-obj="dvere"><rect x="1078" y="208" width="110" height="352" fill="#2b190d"/>`;
+  // --- rodinný koutek: fotky na zdi a křeslo s albem ---
+  if (ALBUM_ON) s += familyCorner();
+
+  // --- dveře (posunuté doprava, aby se vešel rodinný koutek) ---
+  s += `<g class="hot" data-obj="dvere" transform="translate(${RW - 1200} 0)"><rect x="1078" y="208" width="110" height="352" fill="#2b190d"/>`;
   if (!F.door) {
     s += `<rect x="1088" y="218" width="90" height="337" fill="url(#rWood)"/>
       <rect x="1100" y="236" width="66" height="120" rx="4" fill="none" stroke="#3d2414" stroke-width="4"/>
@@ -379,15 +394,40 @@ function roomSVG() {
   s += `</g>`;
 
   // světlo z krbu a lampy (neblokuje klepání)
-  s += `<rect width="1200" height="700" fill="url(#rGlow)" pointer-events="none"/>
-    <rect width="1200" height="700" fill="url(#rLamp)" pointer-events="none"/>`;
+  s += `<rect width="${RW}" height="700" fill="url(#rGlow)" pointer-events="none"/>
+    <rect width="${RW}" height="700" fill="url(#rLamp)" pointer-events="none"/>`;
   return s;
 }
 
-function renderRoom() { $('#room').innerHTML = roomSVG(); sizeRoom(); }
+function familyCorner() {
+  const frames = [[1092, 128, 74, 92], [1182, 150, 62, 76], [1112, 248, 96, 68]];
+  let s = `<g class="hot" data-obj="album">`;
+  frames.forEach(([x, y, w, h], i) => {
+    const a = ALBUM[i % ALBUM.length];
+    s += `<rect x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" fill="#b8892f" stroke="#5a4010" stroke-width="2"/>
+      <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#222"/>
+      <image href="${esc(a.fotka)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice"/>`;
+  });
+  // křeslo
+  s += `<rect x="1090" y="380" width="160" height="110" rx="28" fill="#1f5a44" stroke="#123a2c" stroke-width="3"/>
+    <rect x="1080" y="440" width="34" height="100" rx="14" fill="#1a4d3a" stroke="#123a2c" stroke-width="3"/>
+    <rect x="1226" y="440" width="34" height="100" rx="14" fill="#1a4d3a" stroke="#123a2c" stroke-width="3"/>
+    <rect x="1108" y="470" width="124" height="52" rx="10" fill="#236a50" stroke="#123a2c" stroke-width="3"/>
+    <rect x="1094" y="530" width="10" height="28" fill="#3a2214"/><rect x="1236" y="530" width="10" height="28" fill="#3a2214"/>
+    <path d="M1180 400 l40 10 -6 70 -46 -8z" fill="#b3202a" opacity=".85"/>
+    <path d="M1180 400 l40 10 M1176 430 l42 10 M1172 460 l42 9" stroke="#f4f0e8" stroke-width="3" opacity=".7"/>`;
+  // album na sedáku
+  s += S.flags.album
+    ? `<path d="M1122 470 l34 -6 34 6 v-12 l-34 -6 -34 6z" fill="#e8dcc0" stroke="#5a3320" stroke-width="2"/>`
+    : `<rect x="1124" y="452" width="62" height="20" rx="3" fill="#7a2e2e" stroke="#3a1010" stroke-width="2"/>
+       <rect x="1128" y="456" width="54" height="3" fill="#e7c86a"/><rect x="1150" y="462" width="12" height="6" fill="#e7c86a"/>`;
+  return s + `</g>`;
+}
+
+function renderRoom() { const r = $('#room'); r.setAttribute('viewBox', `0 0 ${RW} ${RH}`); r.innerHTML = roomSVG(); sizeRoom(); }
 function sizeRoom() {
   const wrap = $('#roomWrap'), hgt = wrap.clientHeight;
-  $('#room').style.width = Math.round(hgt * 1200 / 700) + 'px';
+  $('#room').style.width = Math.round(hgt * RW / RH) + 'px';
 }
 window.addEventListener('resize', sizeRoom);
 
@@ -423,7 +463,7 @@ function showItem(id) {
 // ---------------------------------------------------------------------
 const OBJ = {
   krabicka: openBox, zasuvka: openDrawer, hodiny: openClock, knihovna: openBooks,
-  stromek: openTree, obraz: openPainting, dvere: openDoor,
+  stromek: openTree, obraz: openPainting, dvere: openDoor, album: openAlbum,
   krb: () => say('V krbu útulně praská oheň. Na římse visí dvě punčochy, obě prázdné. Tady by dědeček nic neschoval, shořelo by to.'),
   okno: () => say('Venku hustě sněží a stmívá se. Okno je zamrzlé a nejde otevřít.'),
   darky: () => say('Na dárcích je cedulka: „Neotvírat před Štědrým večerem!“ Raději je nechám být.'),
@@ -519,7 +559,8 @@ function openNotebook() {
       <h3>Stromeček</h3>
       <p>Ta světélka zapojoval nějaký dráteník. Každá žárovka je propojená se všemi, které jsou hned vedle ní – kdo cvakne jednou, přepne i sousedy. Hvězda se rozsvítí, až budou svítit všechny najednou.</p>
       <h3>Trezor</h3>
-      <p>Číslice od trezoru jsem rozdal svým čtyřem pokladům. Každý dostal jednu kartičku. Pořadí symbolů je vyryté na dvířkách.</p>
+      <p>Číslice od trezoru jsem rozdal svým ${ALBUM_ON ? 'pěti' : 'čtyřem'} pokladům. Každý dostal jednu kartičku. Pořadí symbolů je vyryté na dvířkách.</p>
+      ${ALBUM_ON ? '<h3>Rodinné album</h3><p>Největší poklad je stejně rodina. Album v křesle otevře jen ten, kdo ji dobře zná. A kdo si nevzpomene, ať se na fotky pořádně podívá.</p>' : ''}
       <p style="text-align:right">— D.</p>
     </div>`);
 }
@@ -693,12 +734,14 @@ function openPainting() {
 function openSafe() {
   if (S.flags.safe) return modal('Trezor', '<p>Trezor je otevřený a prázdný. Kryptex už máš v inventáři.</p>');
   const w = el('div');
-  w.append(p('Ocelová dvířka trezoru. Nahoře jsou vyryté čtyři symboly, pod nimi čtyři číselná kolečka.'));
+  w.append(p(`Ocelová dvířka trezoru. Nahoře jsou vyryté symboly, pod nimi číselná kolečka.`));
   const safe = el('div', 'safe');
-  safe.append(el('div', 'syms', SAFE_SYMS.map(x => `<div>${x}</div>`).join('')));
+  const syms = el('div', 'syms', SAFE_SYMS.map(x => `<div>${x}</div>`).join(''));
   const wheels = el('div', 'wheels');
+  syms.style.gridTemplateColumns = wheels.style.gridTemplateColumns = `repeat(${SAFE_CODE.length}, 1fr)`;
+  safe.append(syms);
   const digits = [];
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < SAFE_CODE.length; k++) {
     const wh = el('div', 'wheel');
     const d = el('div', 'd', S.safe[k]);
     const up = btn('▲', '', () => { S.safe[k] = (S.safe[k] + 1) % 10; d.textContent = S.safe[k]; tone(1000, 0.02, 'square', 0.03); save(); });
@@ -708,7 +751,7 @@ function openSafe() {
   safe.append(wheels);
   const msg = el('div');
   const open = btn('Otočit klikou', 'btn primary', () => {
-    if (S.safe.every((x, k) => x === SAFE_CODE[k])) {
+    if (SAFE_CODE.every((c, k) => S.safe[k] === c)) {
       sfx.ok(); S.flags.safe = true; save(); give('kryptex');
       w.innerHTML = '';
       w.append(p('<b class="success">Klika povolila a dvířka se otevřela!</b> Uvnitř leží <b>kryptex</b>, mosazný váleček se šesti písmenkovými kroužky. Je k němu přivázaný lísteček:'));
@@ -771,6 +814,75 @@ function openDoor() {
   setTimeout(showEnding, 1600);
 }
 
+
+// ---- 10) Rodinné album ----
+function openAlbum() {
+  const A = S.album;
+  const w = el('div');
+  const done = () => ALBUM.every((_, i) => A.ok[i]);
+  function page() {
+    w.innerHTML = '';
+    const i = Math.min(A.page || 0, ALBUM.length - 1), a = ALBUM[i];
+    if (i === 0 && !done()) w.append(p('Tlusté album v kožených deskách. Na první stránce je ozdobným písmem napsáno: <i>„Kdo zná naši rodinu, najde poklad.“</i>'));
+    const card = el('div', 'polaroid');
+    card.innerHTML = `<img src="${esc(a.fotka)}" alt=""><div class="cap">${esc(a.popisek || '')}</div>`;
+    w.append(card);
+    w.append(el('div', 'center album-n', `Stránka ${i + 1} / ${ALBUM.length} · vyřešeno ${A.ok.filter(Boolean).length} / ${ALBUM.length}`));
+    w.append(p('<b>' + esc(a.otazka) + '</b>'));
+    const msg = el('div');
+    if (A.ok[i]) {
+      w.append(el('p', 'success', '✓ ' + esc(a.odpovedi[0])));
+    } else {
+      const form = el('form', 'answer');
+      const inp = el('input'); inp.type = 'text'; inp.placeholder = 'Tvoje odpověď…'; inp.autocomplete = 'off'; inp.setAttribute('autocapitalize', 'off');
+      form.append(inp, btn('Zkontrolovat', 'btn primary', () => {}));
+      form.querySelector('button').type = 'submit';
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        const v = norm(inp.value);
+        if (!v) return;
+        if (a.odpovedi.some(o => norm(o) === v)) {
+          A.ok[i] = true; save(); sfx.ok();
+          if (done()) return finish();
+          for (let k = 1; k <= ALBUM.length; k++) { const j = (i + k) % ALBUM.length; if (!A.ok[j]) { A.page = j; break; } }
+          save(); page();
+          say('✓ Správně! Album jsem otočil na další fotku.', 2500);
+        } else {
+          A.tries[i] = (A.tries[i] || 0) + 1; save(); sfx.bad();
+          page();
+          const f2 = w.querySelector('.answer'); if (f2) f2.classList.add('shake');
+          const m = w.querySelector('.album-msg');
+          if (m) m.innerHTML = '<p>Hmm, to asi nebude ono. Zkus to znovu.</p>';
+        }
+      });
+      w.append(form, msg);
+      msg.className = 'album-msg';
+      const tools = el('div', 'row');
+      if (a.napoveda && !A.hint[i]) tools.append(btn('💡 Nápověda', 'btn small', () => { A.hint[i] = true; save(); page(); }));
+      if ((A.tries[i] || 0) >= ALBUM_REVEAL_AFTER && (A.hint[i] || !a.napoveda))
+        tools.append(btn('🙈 Prozradit odpověď', 'btn small', () => {
+          inp.value = a.odpovedi[0]; inp.focus();
+        }));
+      if (A.hint[i]) w.append(el('div', 'paper', `<p>${esc(a.napoveda)}</p>`));
+      w.append(tools);
+    }
+    const nav = el('div', 'row');
+    const prevB = btn('◀ Předchozí', 'btn small', () => { A.page = i - 1; save(); page(); });
+    const nextB = btn('Další ▶', 'btn small', () => { A.page = i + 1; save(); page(); });
+    prevB.disabled = i === 0; nextB.disabled = i === ALBUM.length - 1;
+    nav.append(prevB, nextB);
+    w.append(nav);
+  }
+  function finish() {
+    S.flags.album = true; save(); give('k_darek');
+    w.innerHTML = '';
+    w.append(p('<b class="success">Všechny odpovědi sedí!</b> Když jsi otočil poslední stránku, z desek alba vyklouzla <b>kartička s dárkem a číslem 4</b>.'));
+    w.append(btn('Prohlížet album dál', 'btn', () => { A.page = 0; page(); }));
+  }
+  page();
+  modal('Rodinné album', w);
+}
+
 // ---------------------------------------------------------------------
 //  Nápověda
 // ---------------------------------------------------------------------
@@ -786,14 +898,17 @@ function nextHint() {
     'Seřaď knihy podle roku vydání, nejstarší vlevo: 1823, 1847, 1869, 1888, 1902, 1925.'];
   if (!F.tree) return ['Stromeček by si zasloužil rozsvítit. Každá žárovka přepíná i své sousedy.',
     'V hlavolamu se stromečkem je tlačítko „💡 Napověz žárovku“. Ukáže ti žárovku, na kterou je dobré klepnout.'];
+  if (ALBUM_ON && !F.album) return ['V křesle u dveří leží rodinné album. Na každé stránce je fotka a otázka o vaší rodině.',
+    'Když si nevzpomeneš, podívej se na fotku pozorně a zkus „Nápovědu“ přímo v albu. Po několika pokusech ti album odpověď prozradí.'];
   if (!F.painting) return ['Obraz nad krbem vypadá nějak rozházeně…',
-    'Klepnutím na dílek obrazu ho otočíš o čtvrt otáčky. Řiď se horizontem, měsícem vpravo nahoře a chaloupkou dole.'];
+    CFG.fotkaObraz ? 'Klepnutím na dílek obrazu ho otočíš o čtvrt otáčky. Natoč dílky tak, aby fotka dávala smysl: nebe nahoře, lidé hlavou vzhůru.' : 'Klepnutím na dílek obrazu ho otočíš o čtvrt otáčky. Řiď se horizontem, měsícem vpravo nahoře a chaloupkou dole.'];
   if (!F.safe) {
-    const missing = ['k_hvezda', 'k_zvonek', 'k_svicka', 'k_vlocka'].filter(k => !has(k)).length;
-    if (missing) return [`Na trezor potřebuješ všechny čtyři kartičky. Ještě ti ${missing === 1 ? 'chybí jedna' : `jich chybí ${missing}`}.`,
-      'Kartičky jsou v krabičce, v hodinách, ve stromečku a v knihovně.'];
+    const missing = CARD_IDS.filter(k => !has(k)).length;
+    if (missing) return [`Na trezor potřebuješ všechny kartičky (${CARD_IDS.length}). Ještě ti ${missing === 1 ? 'chybí jedna' : `jich chybí ${missing}`}.`,
+      `Kartičky jsou v krabičce, v hodinách, ve stromečku, v knihovně${ALBUM_ON ? ' a v rodinném albu v křesle' : ''}.`];
     return ['Na dvířkách trezoru jsou stejné symboly jako na tvých kartičkách.',
-      'Přečti symboly na trezoru zleva doprava a ke každému dosaď číslici z kartičky: 🔔 8, ⭐ 3, ❄️ 6, 🕯️ 1. Kód je 8361.'];
+      'Přečti symboly na trezoru zleva doprava a ke každému dosaď číslici z kartičky: ' +
+      SAFE_SYMS.map((x, k) => `${x} ${SAFE_CODE[k]}`).join(', ') + `. Kód je ${SAFE_CODE.join('')}.`];
   }
   if (!F.kryptex) return ['Lísteček říká: „Heslo zná ten, kdo umí číst knihy.“ Vzpomeň si, co psal dědeček o knihovně. Kryptex otevřeš klepnutím na něj v inventáři.',
     'Přečti první písmena názvů seřazených knih: K-O-L-E-D-A.'];
@@ -884,6 +999,7 @@ function showEnding() {
     <div class="big">🎄</div>
     <h1>Jsi venku!</h1>
     <p class="sub">Dveře se otevřely a ty vycházíš do zasněženého večera. Dědeček by na tebe byl pyšný.</p>
+    ${CFG.fotkaKonec ? `<img class="endphoto" src="${esc(CFG.fotkaKonec)}" alt="">` : ''}
     <div class="letter"><p>${CFG.osloveni}</p>${CFG.zprava}<p class="sign">${CFG.podpis}</p></div>
     <p class="time">Čas v chatě: ${fmtTime(S.playMs)}</p>
     <div class="row" id="endBtns"></div>
@@ -922,6 +1038,14 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ---------------------------------------------------------------------
 //  Start
 // ---------------------------------------------------------------------
+function usePhoto(symId, src) {
+  if (!src) return;
+  const sym = document.getElementById(symId);
+  if (sym) sym.innerHTML = `<image href="${esc(src)}" width="300" height="300" preserveAspectRatio="xMidYMid slice"/>`;
+}
+usePhoto('boxArt', CFG.fotkaKrabicka);
+usePhoto('paintArt', CFG.fotkaObraz);
+
 initPuzzles();
 renderRoom();
 renderInv();

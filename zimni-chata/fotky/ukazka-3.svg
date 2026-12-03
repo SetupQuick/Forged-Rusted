@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+<rect width="400" height="300" fill="#8a9ab8"/>
+<text x="200" y="40" text-anchor="middle" font-family="Georgia" font-size="22" fill="#fff" opacity=".85">Sem patří vaše fotka 3</text>
+<rect x="130" y="150" width="140" height="100" fill="#c8303a"/><polygon points="115,155 200,85 285,155" fill="#c8303a"/><rect x="185" y="195" width="30" height="55" fill="#3a2214"/><rect y="250" width="400" height="50" fill="#eef3fb"/>
+</svg>
