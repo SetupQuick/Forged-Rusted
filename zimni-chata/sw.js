@@ -1,6 +1,6 @@
 // Offline režim: všechny soubory hry se uloží do telefonu.
 // Při každé změně hry zvyš číslo verze, aby si telefon stáhl novou verzi.
-const CACHE = 'zimni-chata-v2';
+const CACHE = 'zimni-chata-v3';
 const FILES = [
   './', 'index.html', 'style.css', 'game.js', 'config.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',

@@ -4,21 +4,23 @@
 
 | Kde | Hlavolam | Odměna |
 |---|---|---|
-| Krabička na stole | posuvný obrázek 3×3 | malý klíček + kartička ⭐ 3 |
-| Zásuvka stolu | odemknout klíčkem | dědečkův zápisník s nápovědami |
-| Kyvadlové hodiny | nastavit správný čas (hádanka ze zápisníku) | kartička 🔔 8 |
-| Knihovna | seřadit knihy podle roku vydání | kartička ❄️ 6 + skryté heslo |
-| Rodinné album (křeslo) | otázky k rodinným fotkám | kartička 🎁 4 |
-| Stromeček | „zhasínání světel“: žárovka přepíná i sousedy | kartička 🕯️ 1 |
-| Obraz nad krbem | natočit 9 dílků obrazu | odhalí trezor |
-| Trezor | kód z kartiček podle symbolů na dvířkách | kryptex |
-| Kryptex | šestipísmenné heslo z knihovny | klíč od dveří |
+| Krabička na stole | posuvná „patnáctka“ 4×4 | malý klíček + kartička ⭐ |
+| Zásuvka stolu | odemknout klíčkem | dědečkův zápisník se stopami |
+| Kyvadlové hodiny | pozorovací hádanka (počítání věcí v místnosti) | kartička 🔔 |
+| Knihovna | seřadit knihy podle letopočtů v římských číslicích | kartička ❄️ + pořadí knih pro šifru |
+| Rodinné album (křeslo) | otázky k rodinným fotkám | kartička 🎁 |
+| Stromeček | 15 žárovek, každá přepíná i sousedy | kartička 🕯️ |
+| Obraz nad krbem | natočit 16 dílků obrazu | odhalí trezor |
+| Trezor | kartičky mají číslice zašifrované (√9, 2³, 3!…) | kryptex + knižní šifra |
+| Kryptex | knižní šifra kniha–slovo–písmeno | klíč od dveří |
+
+Odhadovaná doba hraní pro zkušeného luštitele: zhruba 1,5–3 hodiny.
 
 Postup se ukládá automaticky v telefonu. Hra funguje i bez internetu. Tlačítko 💡 dává dvoustupňovou nápovědu k dalšímu kroku.
 
 <details><summary>Řešení (spoilery!)</summary>
 
-hodiny 7:15 · knihy 1823 → 1925 · kód trezoru 83461 (bez alba 8361) · kryptex KOLEDA
+hodiny 4:15 (2 svíčky × 2 punčochy, 3 dárky) · knihy 1823 → 1925 · kód trezoru 83461 (bez alba 8361) · kryptex SVETLO
 </details>
 
 ## Osobní věnování a rodinné fotky

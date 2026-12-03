@@ -21,7 +21,11 @@ const BOOKS = [
   { t: 'Dějiny vánočního kapra', y: 1902, c: '#5a3a6e' },
   { t: 'Almanach hlavolamů', y: 1925, c: '#7a4a24' },
 ];
-const CLOCK_ANSWER = 7 * 60 + 15;             // 7:15
+const CLOCK_ANSWER = 4 * 60 + 15;             // 4:15  (2 svíčky × 2 punčochy, 3 dárky → :15)
+const SN = 4;                                  // posuvný hlavolam SN×SN
+const PN = 4;                                  // obraz PN×PN dílků
+const ROWS = 5;                                // řady žárovek na stromečku
+const TREE_HINT_AFTER = 40;                    // napovídání žárovky až po tolika klepnutích
 const ALBUM = Array.isArray(CFG.album) ? CFG.album.filter(a => a && a.otazka && a.odpovedi && a.odpovedi.length) : [];
 const ALBUM_ON = ALBUM.length > 0;
 const ALBUM_REVEAL_AFTER = 3;                  // po tolika chybách (a s nápovědou) jde odpověď prozradit
@@ -33,30 +37,37 @@ const RW = ALBUM_ON ? 1370 : 1200;             // šířka místnosti v SVG jedn
 const RH = 700;
 function norm(s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-const CRYPT_WORD = 'KOLEDA';
+const CRYPT_WORD = 'SVETLO';
+// Knižní šifra: kniha (pořadí podle roku) · slovo · písmeno
+const CIPHER = 'III-3-1 · IV-3-2 · IV-1-3 · II-4-4 · VI-2-2 · I-3-2';
+function roman(n) {
+  const t = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+  let r = ''; for (const [v, l] of t) while (n >= v) { r += l; n -= v; } return r;
+}
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 const ITEMS = {
   klicek:   { name: 'Malý klíček', icon: '🔑', desc: 'Malý mosazný klíček. Pasoval by do zámku nějakého nábytku.' },
   zapisnik: { name: 'Dědečkův zápisník', icon: '📔', open: () => openNotebook() },
-  k_hvezda: { name: 'Kartička s hvězdou', card: ['⭐', 3] },
-  k_zvonek: { name: 'Kartička se zvonkem', card: ['🔔', 8] },
-  k_svicka: { name: 'Kartička se svíčkou', card: ['🕯️', 1] },
-  k_vlocka: { name: 'Kartička s vločkou', card: ['❄️', 6] },
-  k_darek:  { name: 'Kartička s dárkem', card: ['🎁', 4] },
+  // card: [symbol, co je napsané na kartičce, skutečná číslice]
+  k_hvezda: { name: 'Kartička s hvězdou', card: ['⭐', '√9', 3] },
+  k_zvonek: { name: 'Kartička se zvonkem', card: ['🔔', '2³', 8] },
+  k_svicka: { name: 'Kartička se svíčkou', card: ['🕯️', 'I', 1] },
+  k_vlocka: { name: 'Kartička s vločkou', card: ['❄️', '3!', 6] },
+  k_darek:  { name: 'Kartička s dárkem', card: ['🎁', '||||', 4] },
   kryptex:  { name: 'Kryptex', icon: '📜', open: () => openCryptex() },
   klic:     { name: 'Velký železný klíč', icon: '🗝️', desc: 'Těžký, starý železný klíč. Vypadá jako od vchodových dveří!' },
 };
 
 // Stromeček: 10 žárovek v trojúhelníku (řady 1-2-3-4). Klepnutí přepne žárovku i sousedy.
 const BULBS = [];
-for (let r = 0; r < 4; r++) for (let c = 0; c <= r; c++) BULBS.push({ r, c });
-const bidx = (r, c) => (r < 0 || r > 3 || c < 0 || c > r) ? -1 : r * (r + 1) / 2 + c;
+for (let r = 0; r < ROWS; r++) for (let c = 0; c <= r; c++) BULBS.push({ r, c });
+const bidx = (r, c) => (r < 0 || r >= ROWS || c < 0 || c > r) ? -1 : r * (r + 1) / 2 + c;
 const NB = BULBS.map(({ r, c }) =>
   [[r, c], [r, c - 1], [r, c + 1], [r - 1, c - 1], [r - 1, c], [r + 1, c], [r + 1, c + 1]]
     .map(([a, b]) => bidx(a, b)).filter(i => i >= 0));
 const BULB_COLORS = ['#ff4d4d', '#ffd84a', '#4dc3ff', '#7dff7a', '#ff9ef0'];
-function bulbPos(i) { const { r, c } = BULBS[i]; return [965 + (c - r / 2) * 44, [268, 340, 410, 495][r]]; }
+function bulbPos(i) { const { r, c } = BULBS[i]; return [965 + (c - r / 2) * 36, [250, 312, 372, 425, 497][r]]; }
 function pressLights(arr, i) { for (const j of NB[i]) arr[j] = !arr[j]; }
 
 // ---------------------------------------------------------------------
@@ -78,25 +89,27 @@ function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } cat
 let S = load();
 
 function initPuzzles() {
-  if (!S.slide) {
-    const a = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  const NS = SN * SN, EMPTY = NS - 1;
+  if (!S.slide || S.slide.length !== NS) {
+    const a = [...Array(NS).keys()];
     let prev = -1;
-    for (let k = 0; k < 160 || isSolvedSlide(a); k++) {
-      const e = a.indexOf(8);
+    for (let k = 0; k < 600 || isSolvedSlide(a); k++) {
+      const e = a.indexOf(EMPTY);
       const opts = slideNeighbors(e).filter(n => n !== prev);
       const n = opts[Math.floor(Math.random() * opts.length)];
       [a[e], a[n]] = [a[n], a[e]]; prev = e;
     }
     S.slide = a;
   }
-  if (!S.lights) {
-    const L = Array(10).fill(true);
-    [1, 5, 7].forEach(i => pressLights(L, i));
+  if (!S.lights || S.lights.length !== BULBS.length) {
+    const L = Array(BULBS.length).fill(true);
+    [2, 4, 7, 11, 13, 14].forEach(i => pressLights(L, i));
     S.lights = L;
   }
   if (!S.books) S.books = [4, 5, 0, 3, 1, 2];
-  if (!S.rot) S.rot = [1, 3, 2, 2, 1, 3, 3, 1, 2];
+  if (!S.rot || S.rot.length !== PN * PN) S.rot = [1, 3, 2, 0, 2, 1, 3, 1, 3, 2, 1, 2, 0, 3, 1, 2];
   if (!S.crypt) S.crypt = [3, 14, 7, 20, 1, 9];
+  if (S.treeTaps == null) S.treeTaps = 0;
   while (S.safe.length < SAFE_CODE.length) S.safe.push(0);
   if (!S.album) S.album = { ok: [], tries: [], hint: [], page: 0 };
   save();
@@ -192,7 +205,7 @@ function clockHands(cx, cy, t, lh, lm, wh, wm, col) {
 
 function treeSVG(big) {
   const F = S.flags, lit = !!F.tree;
-  const br = big ? 15 : 8;
+  const br = big ? 13 : 7;
   let s = '';
   s += `<rect x="955" y="520" width="20" height="25" fill="#4a2a17"/>
     <path d="M932 535 H998 L990 566 H940Z" fill="#8a3a2a"/><rect x="928" y="530" width="74" height="9" rx="3" fill="#a5483a"/>
@@ -268,10 +281,11 @@ function roomSVG() {
   if (!F.painting) {
     s += `<rect x="62" y="92" width="176" height="176" fill="#b8892f" stroke="#6e5018" stroke-width="3"/>
       <rect x="72" y="102" width="156" height="156" fill="#7a5a1c"/>`;
-    for (let i = 0; i < 9; i++) {
-      const c = i % 3, r = Math.floor(i / 3);
-      s += `<svg x="${75 + c * 50}" y="${105 + r * 50}" width="50" height="50" viewBox="${c * 100} ${r * 100} 100 100">
-        <g transform="rotate(${(S.rot[i] % 4) * 90} ${c * 100 + 50} ${r * 100 + 50})"><use href="#paintArt" width="300" height="300"/></g></svg>`;
+    const pw = 150 / PN, aw = 300 / PN;
+    for (let i = 0; i < PN * PN; i++) {
+      const c = i % PN, r = Math.floor(i / PN);
+      s += `<svg x="${75 + c * pw}" y="${105 + r * pw}" width="${pw}" height="${pw}" viewBox="${c * aw} ${r * aw} ${aw} ${aw}">
+        <g transform="rotate(${(S.rot[i] % 4) * 90} ${c * aw + aw / 2} ${r * aw + aw / 2})"><use href="#paintArt" width="300" height="300"/></g></svg>`;
     }
   } else {
     s += `<rect x="72" y="102" width="156" height="156" fill="#1a1310"/>
@@ -441,7 +455,7 @@ function renderInv() {
     const it = ITEMS[id];
     const b = el('button', 'slot' + (it.card ? ' card' : '') + (id === newItem ? ' new' : ''));
     b.type = 'button'; b.setAttribute('aria-label', it.name);
-    b.innerHTML = it.card ? `<span class="sym">${it.card[0]}</span><span class="num">${it.card[1]}</span>` : it.icon;
+    b.innerHTML = it.card ? `<span class="sym">${it.card[0]}</span><span class="num">${esc(it.card[1])}</span>` : it.icon;
     b.addEventListener('click', () => { sfx.tap(); showItem(id); });
     inv.append(b);
   });
@@ -452,8 +466,8 @@ function showItem(id) {
   if (it.open) return it.open();
   if (it.card) {
     return modal(it.name, `<div class="center"><div class="paper" style="display:inline-block;font-style:normal;padding:20px 34px">
-      <div style="font-size:54px">${it.card[0]}</div><div style="font-size:60px;font-weight:bold">${it.card[1]}</div></div>
-      <p>Kartička z tvrdého papíru. Na rubu je razítko s malým trezorem.</p></div>`);
+      <div style="font-size:54px">${it.card[0]}</div><div style="font-size:60px;font-weight:bold">${esc(it.card[1])}</div></div>
+      <p>Kartička z tvrdého papíru. Místo obyčejné číslice je na ní tenhle zápis. Na rubu je razítko s malým trezorem.</p></div>`);
   }
   modal(it.name, `<div class="center" style="font-size:64px">${it.icon}</div><p>${it.desc}</p>`);
 }
@@ -475,8 +489,8 @@ $('#room').addEventListener('click', e => {
 
 // ---- 1) Krabička: posuvný hlavolam ----
 function slideNeighbors(e) {
-  const r = Math.floor(e / 3), c = e % 3, n = [];
-  if (r > 0) n.push(e - 3); if (r < 2) n.push(e + 3); if (c > 0) n.push(e - 1); if (c < 2) n.push(e + 1);
+  const r = Math.floor(e / SN), c = e % SN, n = [];
+  if (r > 0) n.push(e - SN); if (r < SN - 1) n.push(e + SN); if (c > 0) n.push(e - 1); if (c < SN - 1) n.push(e + 1);
   return n;
 }
 function isSolvedSlide(a) { return a.every((t, i) => t === i); }
@@ -487,18 +501,20 @@ function openBox() {
       <div class="paper"><p>„Kdo umí počkat, ten se dočká. A kdo umí hledat, ten najde.“</p></div>`);
   }
   const wrap = el('div');
-  wrap.append(p('Na stole stojí krabička z ořechového dřeva. Víko tvoří <b>posuvný hlavolam</b>. Posouvej dílky do prázdného místa, dokud nesložíš obrázek.'));
+  wrap.append(p('Na stole stojí krabička z ořechového dřeva. Víko tvoří <b>posuvný hlavolam</b> s patnácti dílky. Posouvej dílky do prázdného místa, dokud nesložíš obrázek.'));
   const board = el('div', 'slide');
   const tiles = [];
-  for (let t = 0; t < 8; t++) {
-    const r = Math.floor(t / 3), c = t % 3;
-    const d = el('div', 'stile', `<svg viewBox="${c * 100} ${r * 100} 100 100"><use href="#boxArt" width="300" height="300"/></svg><span class="n">${t + 1}</span>`);
-    d.addEventListener('click', () => move(t));
+  const EMPTY = SN * SN - 1, TW = 300 / SN, PCT = 100 / SN + '%';
+  for (let t = 0; t <= EMPTY; t++) {
+    const r = Math.floor(t / SN), c = t % SN;
+    const d = el('div', 'stile', `<svg viewBox="${c * TW} ${r * TW} ${TW} ${TW}"><use href="#boxArt" width="300" height="300"/></svg>` + (t < EMPTY ? `<span class="n">${t + 1}</span>` : ''));
+    d.style.width = d.style.height = PCT;
+    if (t < EMPTY) d.addEventListener('click', () => move(t));
     tiles.push(d); board.append(d);
   }
-  const last = el('div', 'stile', `<svg viewBox="200 200 100 100"><use href="#boxArt" width="300" height="300"/></svg>`);
+  const last = tiles.pop();
   last.style.opacity = 0; last.style.transition = 'opacity .6s'; last.style.pointerEvents = 'none';
-  last.style.transform = 'translate(200%,200%)';
+  last.style.transform = `translate(${(SN - 1) * 100}%,${(SN - 1) * 100}%)`;
   board.append(last);
   const nums = el('label', 'toggle', `<input type="checkbox" ${S.nums ? 'checked' : ''}> Zobrazit čísla dílků`);
   nums.querySelector('input').addEventListener('change', e => { S.nums = e.target.checked; save(); place(); });
@@ -508,17 +524,17 @@ function openBox() {
 
   function place() {
     S.slide.forEach((t, pos) => {
-      if (t === 8) return;
-      tiles[t].style.transform = `translate(${(pos % 3) * 100}%, ${Math.floor(pos / 3) * 100}%)`;
+      if (t === EMPTY) return;
+      tiles[t].style.transform = `translate(${(pos % SN) * 100}%, ${Math.floor(pos / SN) * 100}%)`;
       tiles[t].querySelector('.n').style.display = S.nums ? '' : 'none';
     });
   }
   let done = false;
   function move(t) {
     if (done) return;
-    const pos = S.slide.indexOf(t), e = S.slide.indexOf(8);
+    const pos = S.slide.indexOf(t), e = S.slide.indexOf(EMPTY);
     if (!slideNeighbors(e).includes(pos)) return;
-    S.slide[e] = t; S.slide[pos] = 8; tone(300 + t * 40, 0.05, 'triangle', 0.05); save(); place();
+    S.slide[e] = t; S.slide[pos] = EMPTY; tone(300 + t * 25, 0.05, 'triangle', 0.05); save(); place();
     if (isSolvedSlide(S.slide)) {
       done = true; board.classList.add('done'); last.style.opacity = 1;
       tiles.forEach(x => x.querySelector('.n').style.display = 'none');
@@ -527,7 +543,7 @@ function openBox() {
         S.flags.box = true; save();
         give('klicek'); give('k_hvezda');
         msg.innerHTML = '';
-        msg.append(p('<b class="success">Cvak!</b> Víko se odklopilo. Uvnitř na sametu leží <b>malý mosazný klíček</b> a <b>kartička s hvězdou a číslem 3</b>. Obojí si bereš.'));
+        msg.append(p('<b class="success">Cvak!</b> Víko se odklopilo. Uvnitř na sametu leží <b>malý mosazný klíček</b> a <b>kartička s hvězdou</b>. Místo čísla je na ní podivný zápis. Obojí si bereš.'));
       }, 900);
     }
   }
@@ -551,15 +567,16 @@ function openNotebook() {
   modal('Dědečkův zápisník', `
     <div class="paper">
       <h3>Hodiny</h3>
-      <p>Hodiny v obýváku se zase zastavily. Rozejdou se, jen když jim vrátím ten správný čas:
-      <b>malá ručička</b> ukáže, kolik dní má týden, a <b>velká ručička</b> ukáže, kolik králů přišlo do Betléma.</p>
+      <p>Hodiny se zase zastavily. Rozejdou se, jen když jim vrátím ten správný čas. Kdo se v téhle světnici umí dívat, ten ho najde:</p>
+      <p style="padding-left:12px"><b>Malá ručička</b> – kolik plamínků hoří nad krbem, tolikrát kolik punčoch pod nimi visí.<br>
+      <b>Velká ručička</b> – ukáže na číslo podle toho, kolik dárků čeká pod stromkem.</p>
       <h3>Knihovna</h3>
-      <p>Někdo mi zase přerovnal knihy podle barev. Hloupost! Knihy patří seřazené podle <b>roku vydání</b>, nejstarší vlevo.
-      Kdo je srovná, ať si přečte jen jejich <b>začátky</b>.</p>
+      <p>Někdo mi zase přerovnal knihy podle barev. Hloupost! Knihy patří seřazené podle <b>roku vydání</b>, nejstarší vlevo – ta je první.
+      Staří tiskaři psali letopočty po římsku. Kdo knihy srovná a zná jejich pořadí, ten umí číst i mezi řádky.</p>
       <h3>Stromeček</h3>
       <p>Ta světélka zapojoval nějaký dráteník. Každá žárovka je propojená se všemi, které jsou hned vedle ní – kdo cvakne jednou, přepne i sousedy. Hvězda se rozsvítí, až budou svítit všechny najednou.</p>
       <h3>Trezor</h3>
-      <p>Číslice od trezoru jsem rozdal svým ${ALBUM_ON ? 'pěti' : 'čtyřem'} pokladům. Každý dostal jednu kartičku. Pořadí symbolů je vyryté na dvířkách.</p>
+      <p>Číslice od trezoru jsem rozdal svým ${ALBUM_ON ? 'pěti' : 'čtyřem'} pokladům. Každý dostal jednu kartičku – a protože zloději neumí počítat, žádná číslice na nich není napsaná obyčejně. Pořadí symbolů je vyryté na dvířkách.</p>
       ${ALBUM_ON ? '<h3>Rodinné album</h3><p>Největší poklad je stejně rodina. Album v křesle otevře jen ten, kdo ji dobře zná. A kdo si nevzpomene, ať se na fotky pořádně podívá.</p>' : ''}
       <p style="text-align:right">— D.</p>
     </div>`);
@@ -597,7 +614,7 @@ function openClock() {
       setTimeout(() => {
         S.flags.clock = true; save(); give('k_zvonek');
         msg.innerHTML = '';
-        msg.append(p('<b class="success">Tik… tak… tik…</b> Hodiny se rozešly, kyvadlo se rozhoupalo a ozval se zvonek. Dole se otevřela dvířka, za kterými ležela <b>kartička se zvonkem a číslem 8</b>.'));
+        msg.append(p('<b class="success">Tik… tak… tik…</b> Hodiny se rozešly, kyvadlo se rozhoupalo a ozval se zvonek. Dole se otevřela dvířka, za kterými ležela <b>kartička se zvonkem</b>.'));
       }, 700);
     }
   }
@@ -622,7 +639,7 @@ function openBooks() {
     shelf.innerHTML = '';
     S.books.forEach((b, i) => {
       const B = BOOKS[b];
-      const d = el('button', 'book' + (i === sel ? ' sel' : ''), `<span class="bt">${B.t}</span><span class="by">${B.y}</span>`);
+      const d = el('button', 'book' + (i === sel ? ' sel' : ''), `<span class="bt">${B.t}</span><span class="by">${roman(B.y)}</span>`);
       d.style.background = B.c; d.style.height = (88 + (b * 7) % 12) + '%';
       d.addEventListener('click', () => pick(i));
       shelf.append(d);
@@ -639,7 +656,7 @@ function openBooks() {
       setTimeout(() => {
         S.flags.books = true; save(); give('k_vlocka');
         msg.innerHTML = '';
-        msg.append(p('<b class="success">Cvak!</b> Vedle knih odskočila malá dvířka skryté schránky. Uvnitř je <b>kartička s vločkou a číslem 6</b>.'));
+        msg.append(p('<b class="success">Cvak!</b> Vedle knih odskočila malá dvířka skryté schránky. Uvnitř je <b>kartička s vločkou</b>.'));
       }, 700);
     }
   }
@@ -650,9 +667,10 @@ function openBooks() {
 // ---- 5) Stromeček ----
 function solveLights(state) {
   let best = null;
-  for (let m = 0; m < 1024; m++) {
+  const n = BULBS.length;
+  for (let m = 0; m < (1 << n); m++) {
     const st = state.slice(); let cnt = 0;
-    for (let i = 0; i < 10; i++) if (m >> i & 1) { cnt++; pressLights(st, i); }
+    for (let i = 0; i < n; i++) if (m >> i & 1) { cnt++; pressLights(st, i); }
     if (st.every(x => x) && (!best || cnt < best.cnt)) best = { m, cnt };
   }
   return best;
@@ -676,24 +694,30 @@ function openTree() {
   }
   function press(i) {
     if (done) return;
-    pressLights(S.lights, i); save(); tone(500 + i * 50, 0.06, 'sine', 0.06); draw();
+    pressLights(S.lights, i); S.treeTaps++; save(); tone(400 + i * 40, 0.06, 'sine', 0.06); draw();
+    if (S.treeTaps === TREE_HINT_AFTER) drawTools();
     if (S.lights.every(x => x)) {
       done = true; S.flags.tree = true; save(); draw(); sfx.ok(); tools.innerHTML = '';
       setTimeout(() => {
         give('k_svicka');
         msg.innerHTML = '';
-        msg.append(p('<b class="success">Hvězda se rozzářila!</b> Z větví pod ní vypadla <b>kartička se svíčkou a číslem 1</b>.'));
+        msg.append(p('<b class="success">Hvězda se rozzářila!</b> Z větví pod ní vypadla <b>kartička se svíčkou</b>.'));
       }, 700);
     }
   }
-  if (!done) {
+  function drawTools() {
+    tools.innerHTML = '';
+    if (done) return;
     tools.append(btn('↺ Začít znovu', 'btn small', () => { S.lights = null; initPuzzles(); draw(); }));
-    tools.append(btn('💡 Napověz žárovku', 'btn small', () => {
-      const sol = solveLights(S.lights);
-      if (!sol) return;
-      for (let i = 0; i < 10; i++) if (sol.m >> i & 1) { draw(i); return; }
-    }));
+    if (S.treeTaps >= TREE_HINT_AFTER) {
+      tools.append(btn('💡 Napověz žárovku', 'btn small', () => {
+        const sol = solveLights(S.lights);
+        if (!sol) return;
+        for (let i = 0; i < BULBS.length; i++) if (sol.m >> i & 1) { draw(i); return; }
+      }));
+    }
   }
+  drawTools();
   draw();
   modal('Vánoční stromeček', w);
 }
@@ -702,14 +726,15 @@ function openTree() {
 function openPainting() {
   if (S.flags.painting) return openSafe();
   const w = el('div');
-  w.append(p('Obraz nad krbem je složený z devíti čtverců a některé jsou pootočené. Klepnutím dílek otočíš o čtvrt otáčky.'));
+  w.append(p('Obraz nad krbem je složený z šestnácti čtverců a některé jsou pootočené. Klepnutím dílek otočíš o čtvrt otáčky.'));
   const grid = el('div', 'paint');
+  grid.style.gridTemplateColumns = `repeat(${PN}, 1fr)`;
   const msg = el('div');
   w.append(grid, msg);
   let done = false;
   const tiles = S.rot.map((_, i) => {
-    const c = i % 3, r = Math.floor(i / 3);
-    const d = el('div', 'ptile', `<svg viewBox="${c * 100} ${r * 100} 100 100"><use href="#paintArt" width="300" height="300"/></svg>`);
+    const c = i % PN, r = Math.floor(i / PN), aw = 300 / PN;
+    const d = el('div', 'ptile', `<svg viewBox="${c * aw} ${r * aw} ${aw} ${aw}"><use href="#paintArt" width="300" height="300"/></svg>`);
     d.style.transform = `rotate(${S.rot[i] * 90}deg)`;
     d.addEventListener('click', () => {
       if (done) return;
@@ -755,7 +780,7 @@ function openSafe() {
       sfx.ok(); S.flags.safe = true; save(); give('kryptex');
       w.innerHTML = '';
       w.append(p('<b class="success">Klika povolila a dvířka se otevřela!</b> Uvnitř leží <b>kryptex</b>, mosazný váleček se šesti písmenkovými kroužky. Je k němu přivázaný lísteček:'));
-      w.append(el('div', 'paper', '<p>„Heslo zná ten, kdo umí číst knihy.“</p>'));
+      w.append(el('div', 'paper', `<p>„Heslo zná ten, kdo umí číst knihy:“</p><p style="font-style:normal;font-weight:bold;text-align:center">${CIPHER}</p>`));
       w.append(btn('📜 Prohlédnout kryptex', 'btn primary', openCryptex));
     } else {
       sfx.bad(); safe.classList.remove('shake'); void safe.offsetWidth; safe.classList.add('shake');
@@ -772,7 +797,7 @@ function openCryptex() {
   if (S.flags.kryptex) return modal('Kryptex', '<p>Kryptex je otevřený a prázdný.</p>');
   const w = el('div');
   w.append(p('Mosazný váleček se šesti otočnými kroužky s písmeny. Otevře se, až kroužky vytvoří správné slovo.'));
-  w.append(el('div', 'paper', '<p>„Heslo zná ten, kdo umí číst knihy.“</p>'));
+  w.append(el('div', 'paper', `<p>„Heslo zná ten, kdo umí číst knihy:“</p><p style="font-style:normal;font-weight:bold;text-align:center">${CIPHER}</p>`));
   const cr = el('div', 'crypt');
   const msg = el('div');
   let done = false;
@@ -797,7 +822,7 @@ function openCryptex() {
     setTimeout(() => {
       S.flags.kryptex = true; save(); take('kryptex'); give('klic');
       msg.innerHTML = '';
-      msg.append(p('<b class="success">KOLEDA!</b> Kroužky zapadly na místo a kryptex se rozevřel. Uvnitř je schovaný <b>velký železný klíč</b>!'));
+      msg.append(p('<b class="success">SVĚTLO!</b> Kroužky zapadly na místo a kryptex se rozevřel. Uvnitř je schovaný <b>velký železný klíč</b>!'));
     }, 700);
   }
   w.append(cr, msg);
@@ -876,7 +901,7 @@ function openAlbum() {
   function finish() {
     S.flags.album = true; save(); give('k_darek');
     w.innerHTML = '';
-    w.append(p('<b class="success">Všechny odpovědi sedí!</b> Když jsi otočil poslední stránku, z desek alba vyklouzla <b>kartička s dárkem a číslem 4</b>.'));
+    w.append(p('<b class="success">Všechny odpovědi sedí!</b> Když jsi otočil poslední stránku, z desek alba vyklouzla <b>kartička s dárkem</b>.'));
     w.append(btn('Prohlížet album dál', 'btn', () => { A.page = 0; page(); }));
   }
   page();
@@ -889,15 +914,15 @@ function openAlbum() {
 function nextHint() {
   const F = S.flags;
   if (!F.box) return ['Na psacím stole stojí dřevěná krabička. Prohlédni si ji zblízka.',
-    'Víko krabičky je posuvný hlavolam. Zapni „Zobrazit čísla dílků“ a skládej dílky po řádcích: 1 2 3 / 4 5 6 / 7 8. Nejdřív dej na místo horní řádek, pak zbytek.'];
+    'Zapni „Zobrazit čísla dílků“. Postup pro patnáctku: nejdřív slož celý horní řádek (1–4), pak druhý (5–8). Zbylé dva řádky skládej po sloupcích zleva: nejdřív 9 a 13 nad sebou, pak 10 a 14, nakonec dotoč 11, 12, 15. Poslední dílek řádku se vkládá „oklikou“: odsuň ho o řádek níž a vrať ho tam i s předposledním.'];
   if (!F.drawer) return ['Malý klíček z krabičky někam pasuje. Kde v místnosti je malý zámek?',
     'Klepni na zásuvku psacího stolu. Klíček do ní pasuje.'];
-  if (!F.clock) return ['V dědečkově zápisníku (je dole v inventáři) je poznámka o hodinách.',
-    'Malá ručička na 7 (týden má 7 dní), velká na 3 (tři králové). Hodiny tedy nastav na 7:15.'];
-  if (!F.books) return ['Zápisník radí, jak mají být seřazené knihy v knihovně.',
-    'Seřaď knihy podle roku vydání, nejstarší vlevo: 1823, 1847, 1869, 1888, 1902, 1925.'];
-  if (!F.tree) return ['Stromeček by si zasloužil rozsvítit. Každá žárovka přepíná i své sousedy.',
-    'V hlavolamu se stromečkem je tlačítko „💡 Napověz žárovku“. Ukáže ti žárovku, na kterou je dobré klepnout.'];
+  if (!F.clock) return ['V dědečkově zápisníku (je dole v inventáři) je poznámka o hodinách. Rozhlédni se po místnosti a počítej.',
+    'Nad krbem hoří 2 svíčky a visí pod nimi 2 punčochy → malá ručička na 2 × 2 = 4. Pod stromkem jsou 3 dárky → velká ručička na 3. Hodiny nastav na 4:15.'];
+  if (!F.books) return ['Zápisník radí, jak mají být seřazené knihy v knihovně. Letopočty jsou římské číslice: M = 1000, CM = 900, D = 500, C = 100, L = 50, X = 10, V = 5, I = 1.',
+    'Pořadí zleva: Kronika zimních nocí (1823), O hvězdách a pastýřích (1847), Lesy pod sněhem (1869), Elegie o svíčce (1888), Dějiny vánočního kapra (1902), Almanach hlavolamů (1925).'];
+  if (!F.tree) return ['Stromeček by si zasloužil rozsvítit. Každá žárovka přepíná i své sousedy. Zkus si všimnout, že na pořadí klepnutí nezáleží a dvě klepnutí na stejnou žárovku se navzájem zruší.',
+    `Každou žárovku v řešení stačí zmáčknout nejvýš jednou, takže si zapisuj, na které už jsi klepnul. Rohové a krajní žárovky mají méně sousedů a je dobré začít jimi. Po ${TREE_HINT_AFTER} klepnutích se v hlavolamu objeví tlačítko „💡 Napověz žárovku“.`];
   if (ALBUM_ON && !F.album) return ['V křesle u dveří leží rodinné album. Na každé stránce je fotka a otázka o vaší rodině.',
     'Když si nevzpomeneš, podívej se na fotku pozorně a zkus „Nápovědu“ přímo v albu. Po několika pokusech ti album odpověď prozradí.'];
   if (!F.painting) return ['Obraz nad krbem vypadá nějak rozházeně…',
@@ -906,12 +931,12 @@ function nextHint() {
     const missing = CARD_IDS.filter(k => !has(k)).length;
     if (missing) return [`Na trezor potřebuješ všechny kartičky (${CARD_IDS.length}). Ještě ti ${missing === 1 ? 'chybí jedna' : `jich chybí ${missing}`}.`,
       `Kartičky jsou v krabičce, v hodinách, ve stromečku, v knihovně${ALBUM_ON ? ' a v rodinném albu v křesle' : ''}.`];
-    return ['Na dvířkách trezoru jsou stejné symboly jako na tvých kartičkách.',
-      'Přečti symboly na trezoru zleva doprava a ke každému dosaď číslici z kartičky: ' +
+    return ['Na dvířkách trezoru jsou stejné symboly jako na tvých kartičkách. Číslice na kartičkách jsou ale zašifrované – jsou to malé početní příklady.',
+      '√9 = 3, 2³ = 8, 3! = 3·2·1 = 6, I = 1 (římsky), |||| = 4 (čárky). Podle pořadí symbolů na trezoru: ' +
       SAFE_SYMS.map((x, k) => `${x} ${SAFE_CODE[k]}`).join(', ') + `. Kód je ${SAFE_CODE.join('')}.`];
   }
-  if (!F.kryptex) return ['Lísteček říká: „Heslo zná ten, kdo umí číst knihy.“ Vzpomeň si, co psal dědeček o knihovně. Kryptex otevřeš klepnutím na něj v inventáři.',
-    'Přečti první písmena názvů seřazených knih: K-O-L-E-D-A.'];
+  if (!F.kryptex) return ['Kryptex otevřeš klepnutím na něj v inventáři. Trojice na lístečku jsou knižní šifra: KNIHA – SLOVO – PÍSMENO. Knihy jsou číslované podle pořadí v seřazené knihovně (I = nejstarší).',
+    'Např. III-3-1: třetí kniha (Lesy pod sněhem), třetí slovo (sněhem), první písmeno → S. Celé heslo je SVETLO.'];
   if (!F.door) return ['Máš velký železný klíč. Kam asi patří?', 'Klepni na dveře vpravo a odemkni je!'];
   return ['Už jsi venku! 🎄', 'Veselé Vánoce!'];
 }
