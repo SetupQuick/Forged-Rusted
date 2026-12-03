@@ -1,10 +1,14 @@
 // Offline režim: celá hra se uloží do telefonu a běží i bez internetu.
 // Při každé úpravě hry zvyš číslo verze, aby si telefon stáhl novou verzi.
-const CACHE = 'zimni-chata-3d-v2';
+const CACHE = 'zimni-chata-3d-v3';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
   'js/main.js', 'js/build.js', 'js/tex.js',
   'vendor/three.module.min.js', 'vendor/addons/geometries/RoundedBoxGeometry.js',
+  'vendor/addons/loaders/GLTFLoader.js', 'vendor/addons/utils/BufferGeometryUtils.js', 'vendor/addons/environments/RoomEnvironment.js',
+  'assets/tex/floor.jpg', 'assets/tex/floor_bump.jpg', 'assets/tex/floor_roughness.jpg',
+  'assets/tex/brick.jpg', 'assets/tex/brick_bump.jpg', 'assets/tex/brick_roughness.jpg',
+  'assets/models/GlamVelvetSofa.glb', 'assets/models/ChairDamaskPurplegold.glb',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 self.addEventListener('install', e => {

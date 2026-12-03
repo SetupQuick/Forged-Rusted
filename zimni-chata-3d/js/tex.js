@@ -23,21 +23,20 @@ function speckle(g, w, h, n, alpha) {
 }
 
 export function wood(base = '#7a4b2b', repeat = [1, 1]) {
-  return canvasTex(256, 256, (g, w, h) => {
+  // jemná, realistická kresba dřeva (bez kreslených suků)
+  return canvasTex(512, 512, (g, w, h) => {
     g.fillStyle = base; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 3) {
-      g.strokeStyle = `rgba(30,14,4,${0.04 + rnd() * 0.14})`; g.lineWidth = 1 + rnd() * 1.5;
-      g.beginPath(); g.moveTo(0, y);
-      const ph = rnd() * 6;
-      for (let x = 0; x <= w; x += 8) g.lineTo(x, y + Math.sin(x * 0.025 + ph) * 3);
-      g.stroke();
+    for (let y = 0; y < h; y += 2) {                       // pásy letokruhů
+      const v = Math.sin(y * 0.045 + Math.sin(y * 0.011) * 3) * 0.5 + 0.5;
+      g.fillStyle = `rgba(${v < 0.5 ? '20,8,2' : '255,220,170'},${Math.abs(v - 0.5) * 0.16})`; g.fillRect(0, y, w, 2);
     }
-    for (let k = 0; k < 3; k++) { // suky
-      const x = rnd() * w, y = rnd() * h;
-      g.strokeStyle = 'rgba(40,18,6,.35)';
-      for (let r = 2; r < 12; r += 3) { g.beginPath(); g.ellipse(x, y, r * 2, r, 0, 0, Math.PI * 2); g.stroke(); }
+    for (let i = 0; i < 260; i++) {                         // vlákna
+      const y = rnd() * h; g.strokeStyle = `rgba(25,10,3,${0.03 + rnd() * 0.1})`; g.lineWidth = 0.5 + rnd();
+      g.beginPath(); g.moveTo(0, y); const ph = rnd() * 6, amp = 0.5 + rnd() * 2;
+      for (let x = 0; x <= w; x += 16) g.lineTo(x, y + Math.sin(x * 0.012 + ph) * amp); g.stroke();
     }
-    speckle(g, w, h, 600, 0.12);
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(15,6,2,${rnd() * 0.12})`; g.fillRect(rnd() * w, rnd() * h, 6 + rnd() * 40, 1); }
+    speckle(g, w, h, 1200, 0.06);
   }, repeat);
 }
 
@@ -63,18 +62,37 @@ export function planks(repeat = [3, 3]) {
   }, repeat);
 }
 
-export function wallpaper(c1 = '#5b2a26', c2 = '#4a221f', motif = 'rgba(231,183,78,.16)', repeat = [6, 3]) {
-  return canvasTex(256, 256, (g, w, h) => {
+export function wallpaper(c1 = '#5a2724', c2 = '#53231f', motif = 'rgba(214,168,96,.10)', repeat = [6, 3]) {
+  // tapeta: jemné svislé pruhy a drobný damaškový vzor
+  return canvasTex(512, 512, (g, w, h) => {
     g.fillStyle = c1; g.fillRect(0, 0, w, h);
-    g.fillStyle = c2; g.fillRect(0, 0, w / 2, h);
-    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(w / 2 - 3, 0, 6, h); g.fillRect(w - 3, 0, 6, h);
-    g.fillStyle = motif;
-    for (const [cx, cy] of [[w * 0.25, h * 0.25], [w * 0.75, h * 0.75]]) {
-      g.beginPath(); g.moveTo(cx, cy - 26); g.lineTo(cx + 13, cy); g.lineTo(cx, cy + 26); g.lineTo(cx - 13, cy); g.closePath(); g.fill();
-      g.beginPath(); g.arc(cx, cy - 34, 4, 0, 7); g.fill(); g.beginPath(); g.arc(cx, cy + 34, 4, 0, 7); g.fill();
+    for (let x = 0; x < w; x += 64) { g.fillStyle = c2; g.fillRect(x + 22, 0, 20, h); g.fillStyle = 'rgba(0,0,0,.05)'; g.fillRect(x + 21, 0, 1, h); g.fillRect(x + 42, 0, 1, h); }
+    g.fillStyle = motif; g.strokeStyle = motif; g.lineWidth = 2;
+    for (let yy = 0; yy < 4; yy++) for (let xx = 0; xx < 8; xx++) {
+      const cx = xx * 64 + 32 + (yy % 2) * 0, cy = yy * 128 + 64 + (xx % 2) * 64;
+      g.beginPath(); g.ellipse(cx, cy, 5, 14, 0, 0, 7); g.fill();
+      g.beginPath(); g.moveTo(cx, cy - 22); g.quadraticCurveTo(cx + 16, cy - 4, cx, cy + 22); g.quadraticCurveTo(cx - 16, cy - 4, cx, cy - 22); g.stroke();
+      g.beginPath(); g.arc(cx, cy - 28, 2.5, 0, 7); g.fill();
     }
-    speckle(g, w, h, 800, 0.08);
+    for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '255,240,220'},${rnd() * 0.05})`; g.fillRect(rnd() * w, rnd() * h, 1, 1 + rnd() * 3); }
   }, repeat);
+}
+
+// látka: jemná tkanina pro závěsy, šály
+export function fabric(base = '#7e1a20') {
+  return canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) { g.fillStyle = `rgba(0,0,0,${0.04 + rnd() * 0.06})`; g.fillRect(0, y, w, 1); }
+    for (let x = 0; x < w; x += 2) { g.fillStyle = `rgba(255,255,255,${rnd() * 0.04})`; g.fillRect(x, 0, 1, h); }
+    speckle(g, w, h, 2000, 0.08);
+  }, [3, 3]);
+}
+
+// gradient pro falešné stínění v koutech (ambient occlusion)
+export function aoTex() {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 128; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 128, 0, 0); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(0.35, 'rgba(0,0,0,.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 128); return new THREE.CanvasTexture(c);
 }
 
 export function planksWall(repeat = [1, 1]) {      // dílna: svislá prkna

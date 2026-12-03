@@ -1,5 +1,6 @@
 // Zimní chata 3D – prototyp enginu (pohled po stěnách, přiblížení, inventář, prohlížení předmětů).
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildWorld, ROOMS, makeVase, makeUVLamp, makeLupa, makePuzzleBox, makeNote } from './build.js';
 
 const $ = s => document.querySelector(s);
@@ -30,12 +31,27 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
+// měkké stíny – přepočítají se jen když se něco pohne (šetří baterii)
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 const scene = new THREE.Scene();
+// odrazy okolí na lesklých površích (kov, lak, sklo)
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.background = new THREE.Color('#0b0604');
-const hemi = new THREE.HemisphereLight('#ffe2b8', '#3a2010', 0.55); scene.add(hemi);
+const hemi = new THREE.HemisphereLight('#ffe2b8', '#3a2010', 0.35); scene.add(hemi);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.03, 40);
 const W = buildWorld(scene);
 const baseInt = W.lights.map(l => l.intensity);
+function shadowize(root) {
+  root.traverse(o => {
+    if (!o.isMesh) return; const m = o.material;
+    if (m && m.isMeshStandardMaterial) { o.castShadow = o.receiveShadow = true; if (m.envMapIntensity === 1) m.envMapIntensity = m.metalness > 0.3 ? 0.9 : 0.25; }
+  });
+  renderer.shadowMap.needsUpdate = true;
+}
+shadowize(scene);
+W.shadowLights.forEach(l => { l.castShadow = true; l.shadow.mapSize.set(512, 512); l.shadow.bias = -0.004; l.shadow.normalBias = 0.02; l.shadow.radius = 4; l.shadow.camera.near = 0.1; });
+scene.children.forEach(g => { g.userData.onModel = () => { renderer.shadowMap.needsUpdate = true; }; });
 const uvSpot = new THREE.SpotLight('#8a4dff', 0, 7, 0.45, 0.6, 1.2);
 camera.add(uvSpot); camera.add(uvSpot.target); uvSpot.target.position.set(0, 0, -1); scene.add(camera);
 
@@ -314,7 +330,8 @@ const inspector = (() => {
   r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   r.toneMapping = THREE.ACESFilmicToneMapping;
   const sc = new THREE.Scene();
-  sc.add(new THREE.HemisphereLight('#fff4e0', '#302018', 1.2));
+  sc.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+  sc.add(new THREE.HemisphereLight('#fff4e0', '#302018', 0.8));
   const key = new THREE.DirectionalLight('#fff', 2.2); key.position.set(2, 3, 4); sc.add(key);
   const rim = new THREE.DirectionalLight('#9bb6ff', 1.0); rim.position.set(-3, -1, -2); sc.add(rim);
   const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 50); cam.position.set(0, 0, 3.4);
@@ -410,6 +427,7 @@ function loop() {
     const tw = tweens[i]; tw.t += dt; const e = ease(Math.min(1, tw.t / tw.dur)); tw.fn(e);
     if (tw.t >= tw.dur) { tweens.splice(i, 1); tw.done && tw.done(); }
   }
+  if (tweens.length) renderer.shadowMap.needsUpdate = true;
   W.anim.forEach(f => f(t, dt));
   if (!down && Math.abs(vel) > 0.0004 && isCenter() && !busy) { lookAt(S.yaw + vel); vel *= 0.9; }
   camera.position.copy(camPos); camera.lookAt(camLook);
