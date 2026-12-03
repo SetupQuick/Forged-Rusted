@@ -387,7 +387,7 @@ export function makeVase() {
   const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 40), new THREE.MeshStandardMaterial({ map: vt, roughness: 0.25, metalness: 0.05, side: THREE.DoubleSide }));
   g.add(body);
   // dno s vyrytým číslem
-  const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.05, 32), new THREE.MeshStandardMaterial({ map: T.textTex(['7 _ _ _'], { w: 256, h: 256, bg: '#d8cdb8', color: '#4a3a2a', font: 'bold 64px Georgia' }), roughness: 0.9 }));
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.05, 32), new THREE.MeshStandardMaterial({ map: T.textTex(['7 _ _ _'], { w: 256, h: 256, bg: '#d8cdb8', color: '#4a3a2a', font: 'bold 92px Georgia' }), roughness: 0.9 }));
   bottom.rotation.x = Math.PI / 2; bottom.position.y = -0.001; g.add(bottom);
   // větvička
   const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.22, 6), new THREE.MeshStandardMaterial({ color: '#3a2a1c' })); tw.position.set(0.01, 0.36, 0); tw.rotation.z = 0.15; g.add(tw);

@@ -49,7 +49,7 @@ const CLOSE = {
   rimsa:      { wall: 'N', pos: [0.25, 1.5, -1.0], look: [0.25, 1.28, -2.1] },
   krb:        { wall: 'N', pos: [0, 0.9, -0.5], look: [0, 0.5, -2.1] },
   stul:       { wall: 'E', pos: [1.0, 1.25, 0], look: [2.2, 0.66, 0] },
-  zasuvka:    { wall: 'E', parent: 'stul', pos: [1.25, 1.2, 0], look: [1.8, 0.58, 0] },
+  zasuvka:    { wall: 'E', parent: 'stul', pos: [1.12, 1.22, 0], look: [1.68, 0.58, 0] },
   okno:       { wall: 'E', pos: [1.0, 1.55, 0], look: [2.5, 1.5, 0] },
   stromek:    { wall: 'N', pos: [0.6, 1.4, -0.7], look: [1.85, 1.1, -1.85] },
   dvere:      { wall: 'S', pos: [0, 1.45, 0.9], look: [0, 1.35, 2.5] },
@@ -177,7 +177,7 @@ const HOT = {
   zasuvka: { wall: 'E', zoom: 'stul', act: () => {
     if (!S.flags.drawer) {
       S.flags.drawer = true; save();
-      const d = W.parts.drawer; tween(0.5, e => { d.position.x = -0.36 * e; });
+      const d = W.parts.drawer; tween(0.5, e => { d.position.x = -0.46 * e; });
       say('Zásuvka se zaskřípáním vyjela.');
     }
     goClose('zasuvka');
@@ -366,7 +366,7 @@ function restore() {
   if (S.flags.took_uv) W.parts.uvRoom.visible = false;
   if (S.flags.took_lupa) W.parts.lupaRoom.visible = false;
   if (S.flags.took_hlavolam) W.parts.pboxRoom.visible = false;
-  if (S.flags.drawer) W.parts.drawer.position.x = -0.36;
+  if (S.flags.drawer) W.parts.drawer.position.x = -0.46;
   if (S.flags.lockOpen) openDoorAnim(false);
   if (!isWall(S.view)) S.view = WALLS[((Math.round(S.yaw / (Math.PI / 2)) % 4) + 4) % 4];
   const c = wallCam(S.room, S.yaw); camPos.copy(c.pos); camLook.copy(c.look);

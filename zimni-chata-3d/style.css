@@ -23,10 +23,10 @@ body.uv #uvtint { opacity: 1; }
 #right { right: max(8px, env(safe-area-inset-right)); }
 #back { position: fixed; left: 50%; transform: translateX(-50%); top: max(8px, env(safe-area-inset-top)); z-index: 5; border: 1px solid var(--gold);
   background: var(--panel); border-radius: 22px; padding: 8px 22px; font-size: 17px; }
-#mode { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 6; background: #4a1f8a;
+#mode { position: fixed; bottom: 96px; left: max(12px, env(safe-area-inset-left)); z-index: 6; background: #4a1f8a;
   border: 1px solid #b38cff; border-radius: 18px; padding: 8px 16px; font-size: 15px; white-space: nowrap; }
 
-#toast { position: fixed; left: 50%; bottom: 140px; transform: translate(-50%, 10px); max-width: min(92vw, 640px);
+#toast { position: fixed; left: 50%; top: 58px; transform: translate(-50%, -10px); max-width: min(92vw, 640px);
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 16px; font-size: 16px;
   line-height: 1.4; opacity: 0; transition: .25s; pointer-events: none; z-index: 8; text-align: center; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
