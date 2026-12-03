@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b0604">
 <title>Zimní chata 3D</title>
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
@@ -42,7 +46,7 @@
   <p>Ukázka nového ovládání. Otáčej se šipkami, klepnutím na věci je přiblížíš a sebereš.
   Předměty v inventáři si můžeš prohlédnout ze všech stran.</p>
   <p class="goal">🎯 Cíl ukázky: odemkni visací zámek na dveřích do dílny.</p>
-  <button id="start" class="btn primary">Vstoupit ▶</button>
+  <div class="row"><button id="start" class="btn primary">Vstoupit ▶</button><button id="install" class="btn hidden">📲 Nainstalovat jako aplikaci</button></div>
 </div></div>
 <div id="rotate"><div>📱↻<p>Otoč telefon na šířku</p></div></div>
 

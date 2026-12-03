@@ -8,9 +8,21 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // ------------------------------------------------------------------ stav
 function fresh() { return { room: 'obyvak', yaw: 0, view: 'N', inv: [], flags: {}, pbox: 0, lock: [0, 0, 0, 0], uvOn: false }; }
-let S;
-try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(SAVE)) || {}); } catch (e) { S = fresh(); }
-function save() { try { localStorage.setItem(SAVE, JSON.stringify(S)); } catch (e) { /* nic */ } }
+// Automatické ukládání: po každé akci se stav zapíše do telefonu (hlavní + záložní kopie).
+function loadSave() {
+  for (const key of [SAVE, SAVE + '.bak']) {
+    try { const o = JSON.parse(localStorage.getItem(key)); if (o && typeof o === 'object') return Object.assign(fresh(), o); } catch (e) { /* zkus zálohu */ }
+  }
+  return fresh();
+}
+let S = loadSave();
+const hadSave = !!localStorage.getItem(SAVE);
+function save() {
+  try { const j = JSON.stringify(S); localStorage.setItem(SAVE, j); localStorage.setItem(SAVE + '.bak', j); } catch (e) { /* nic */ }
+}
+// uložit i při zavření / přepnutí aplikace
+addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
 
 // ------------------------------------------------------------------ render
 const canvas = $('#gl');
@@ -391,7 +403,22 @@ function loop() {
 // ------------------------------------------------------------------ start
 window.addEventListener('resize', resize);
 resize(); restore(); hud();
-$('#start').onclick = () => { $('#intro').classList.add('hidden'); try { actx = actx || new AudioContext(); actx.resume(); } catch (e) { /* nic */ } say('Šipkami po stranách se otáčíš, klepnutím na věci je přiblížíš a sebereš.', 5000); };
+if (hadSave) $('#start').textContent = 'Pokračovat ▶';
+$('#start').onclick = async () => {
+  $('#intro').classList.add('hidden');
+  try { actx = actx || new AudioContext(); actx.resume(); } catch (e) { /* nic */ }
+  // v prohlížeči (před instalací) zkusit celou obrazovku na šířku
+  if (!matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) {
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch (e) { /* nevadí */ }
+  }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* nic */ }
+  if (!hadSave) say('Šipkami po stranách se otáčíš, klepnutím na věci je přiblížíš a sebereš.', 5000);
+};
+// instalace jako aplikace (Android / Chrome)
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#install').classList.remove('hidden'); });
+$('#install').onclick = async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch (e) { /* nic */ } installEvt = null; $('#install').classList.add('hidden'); };
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 $('#reset').onclick = () => { if (confirm('Začít prototyp znovu?')) { localStorage.removeItem(SAVE); location.reload(); } };
 function screenOfHot(id) {
   let m = null; scene.traverse(o => { if (!m && o.isMesh && o.visible && o.userData.hot === id) m = o; });
