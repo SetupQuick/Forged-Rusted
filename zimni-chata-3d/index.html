@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0604">
+<title>Zimní chata 3D</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="uvtint"></div>
+
+<div id="top">
+  <span id="roomName"></span>
+  <button id="reset" class="ib" title="Začít znovu">↺</button>
+</div>
+<button id="left" class="arrow" aria-label="Otočit doleva">‹</button>
+<button id="right" class="arrow" aria-label="Otočit doprava">›</button>
+<button id="back" class="hidden" aria-label="Zpět">▾ Zpět</button>
+<div id="mode" class="hidden"></div>
+<div id="toast"></div>
+<div id="pop" class="hidden"></div>
+<div id="inv"></div>
+
+<div id="inspect" class="hidden">
+  <canvas id="icv"></canvas>
+  <div class="ihead"><b id="iTitle"></b><button id="iClose" class="ib">✕</button></div>
+  <div class="ifoot"><p id="iDesc"></p><p class="hint">Otáčej prstem · přibliž dvěma prsty · klepni na části předmětu</p></div>
+</div>
+
+<div id="panel" class="hidden"><div class="sheet">
+  <div class="phead"><b id="pTitle"></b><button id="pClose" class="ib">✕</button></div>
+  <div id="pBody"></div>
+</div></div>
+
+<div id="intro"><div class="inner">
+  <h1>Zimní chata <small>3D prototyp</small></h1>
+  <p>Ukázka nového ovládání. Otáčej se šipkami, klepnutím na věci je přiblížíš a sebereš.
+  Předměty v inventáři si můžeš prohlédnout ze všech stran.</p>
+  <p class="goal">🎯 Cíl ukázky: odemkni visací zámek na dveřích do dílny.</p>
+  <button id="start" class="btn primary">Vstoupit ▶</button>
+</div></div>
+<div id="rotate"><div>📱↻<p>Otoč telefon na šířku</p></div></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
