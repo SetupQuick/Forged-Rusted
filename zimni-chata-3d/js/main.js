@@ -1,14 +1,14 @@
 // Zimní chata 3D – prototyp enginu (pohled po stěnách, přiblížení, inventář, prohlížení předmětů).
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildWorld, ROOMS, makeVase, makeUVLamp, makeLupa, makePuzzleBox, makeNote } from './build.js';
+import { buildWorld, ROOMS, makeVase, makeUVLamp, makeLupa, makePuzzleBox, makeNote, makeKey } from './build.js';
 
 const $ = s => document.querySelector(s);
 const SAVE = 'zimni-chata-3d-v1';
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // ------------------------------------------------------------------ stav
-function fresh() { return { room: 'obyvak', yaw: 0, pitch: -0.08, view: 'center', inv: [], flags: {}, pbox: 0, lock: [0, 0, 0, 0], uvOn: false }; }
+function fresh() { return { room: 'obyvak', yaw: 0, pitch: -0.08, view: 'center', inv: [], flags: {}, pbox: 0, lock: [0, 0, 0, 0], uvOn: false, tut: 0 }; }
 // Automatické ukládání: po každé akci se stav zapíše do telefonu (hlavní + záložní kopie).
 function loadSave() {
   for (const key of [SAVE, SAVE + '.bak']) {
@@ -76,7 +76,7 @@ function centerCam(room, yaw, pitch) {
 }
 const CLOSE = {
   rimsa:      { wall: 'N', pos: [0.25, 1.5, -1.0], look: [0.25, 1.28, -2.1] },
-  krb:        { wall: 'N', pos: [0, 0.9, -0.5], look: [0, 0.5, -2.1] },
+  krb:        { wall: 'N', pos: [-0.3, 1.12, -0.6], look: [-0.3, 0.84, -2.1] },
   stul:       { wall: 'E', pos: [1.0, 1.25, 0], look: [2.2, 0.66, 0] },
   zasuvka:    { wall: 'E', parent: 'stul', pos: [1.12, 1.22, 0], look: [1.68, 0.58, 0] },
   okno:       { wall: 'E', pos: [1.0, 1.55, 0], look: [2.5, 1.5, 0] },
@@ -102,7 +102,7 @@ function moveCam(pos, look, dur = 0.7, done) {
 }
 function goCenter(dur = 0.7) {
   S.view = 'center'; save(); hud();
-  const c = centerCam(S.room, S.yaw, S.pitch); moveCam(c.pos, c.look, dur);
+  const c = centerCam(S.room, S.yaw, S.pitch); moveCam(c.pos, c.look, dur, () => tut('center'));
 }
 function lookAt(yaw, pitch = S.pitch) {            // okamžité natočení (rozhlížení)
   S.yaw = yaw; S.pitch = THREE.MathUtils.clamp(pitch, PITCH_MIN, PITCH_MAX);
@@ -113,7 +113,7 @@ function goClose(id) {
   const c = CLOSE[id], d = V3(...c.look).sub(ROOMS[S.room].center.clone().setY(EYE));
   S.yaw = Math.atan2(d.x, -d.z); S.pitch = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), PITCH_MIN, PITCH_MAX);
   S.view = id; save(); hud();
-  moveCam(V3(...c.pos), V3(...c.look), 0.7);
+  moveCam(V3(...c.pos), V3(...c.look), 0.7, () => tut('close:' + id));
 }
 function back() {
   if (busy || isCenter()) return;
@@ -140,7 +140,10 @@ function hud() {
   $('#roomName').textContent = ROOMS[S.room].name;
   renderInv();
   $('#mode').classList.toggle('hidden', !S.uvOn && mode !== 'lupa');
-  $('#mode').innerHTML = mode === 'lupa' ? '🔍 Lupa: klepni na místo, které chceš prozkoumat' : '🟣 UV světlo svítí – klepni sem pro vypnutí';
+  $('#mode').classList.toggle('hidden', !S.uvOn && !mode);
+  $('#mode').innerHTML = mode === 'lupa' ? '🔍 Lupa: klepni na místo, které chceš prozkoumat'
+    : mode === 'klic' ? '🗝️ Klíček v ruce: klepni, kde ho chceš použít <small>(sem = schovat)</small>'
+    : '🟣 UV světlo svítí – klepni sem pro vypnutí';
   document.body.classList.toggle('uv', !!S.uvOn);
 }
 // klávesnice (pro zkoušení na počítači)
@@ -159,6 +162,7 @@ const ITEMS = {
   uv: { name: 'UV baterka', icon: '🔦', desc: 'Baterka s fialovým sklíčkem. V jejím světle svítí neviditelný inkoust.', make: makeUVLamp, use: () => setUV(!S.uvOn) },
   lupa: { name: 'Lupa', icon: '🔍', desc: 'Mosazná lupa. Přečteš s ní i ten nejdrobnější text.', make: makeLupa, use: () => { mode = 'lupa'; closePop(); hud(); } },
   hlavolam: { name: 'Vykládaná krabička', icon: '📦', desc: 'Krabička z intarzovaného dřeva bez zámku a bez víka na první pohled. Musí se nějak otevírat…', make: () => buildPuzzleInspect() },
+  klicek: { name: 'Malý klíček', icon: '🗝️', desc: 'Mosazný klíček s dřevěnou visačkou. Otoč ho – na druhé straně visačky je něco vyryto.', make: makeKey, use: () => { mode = 'klic'; closePop(); hud(); tut('use:klicek'); } },
   listek: { name: 'Lísteček', icon: '📝', desc: 'Lísteček z tajné krabičky.', make: makeNote },
 };
 let selected = null, mode = null;
@@ -181,7 +185,8 @@ function openPop(id) {
   pop.classList.remove('hidden');
 }
 function closePop() { selected = null; $('#pop').classList.add('hidden'); renderInv(); }
-function give(id) { if (!S.inv.includes(id)) S.inv.push(id); save(); renderInv(); const last = $('#inv').lastChild; if (last) last.classList.add('new'); }
+function give(id) { if (!S.inv.includes(id)) S.inv.push(id); save(); renderInv(); const last = $('#inv').lastChild; if (last) last.classList.add('new'); tut('pickup:' + id); }
+function take(id) { S.inv = S.inv.filter(x => x !== id); if (selected === id) selected = null; save(); renderInv(); }
 
 function pickup(obj, id, msg) {
   const wp = new THREE.Vector3(); obj.getWorldPosition(wp);
@@ -205,9 +210,17 @@ function setUV(on) {
 // ------------------------------------------------------------------ objekty v místnosti
 const HOT = {
   vaza: { wall: 'N', zoom: 'rimsa', act: () => pickup(W.parts.vaseRoom, 'vaza', 'Bereš <b>modrou vázu</b>. Prohlédni si ji v inventáři.') },
-  krb: { wall: 'N', zoom: 'krb', act: () => say('V krbu praská oheň. Na římse stojí váza a dvě svíčky.') },
+  krb: { wall: 'N', zoom: 'krb', act: () => say('V krbu praská oheň. Nad ním visí dvě vánoční punčochy.') },
+  puncocha: { wall: 'N', zoom: 'krb', act: () => {
+    if (!S.flags.took_klicek) return pickup(W.parts.keyRoom, 'klicek', 'V punčoše je schovaný <b>malý klíček</b>!');
+    say('Červená punčocha je teď prázdná.');
+  } },
+  puncocha2: { wall: 'N', zoom: 'krb', act: () => say('Zelená punčocha je prázdná. Jen pár jehliček.') },
   stromek: { wall: ['N', 'E'], zoom: 'stromek', act: () => say('Stromeček voní jehličím. V plné hře tu bude hlavolam se světýlky.') },
   zasuvka: { wall: 'E', zoom: 'stul', act: () => {
+    if (!S.flags.drawer && !S.flags.drawerUnlocked) {
+      return say(S.inv.includes('klicek') ? 'Zásuvka je zamčená. Použij na ni <b>klíček</b>: klepni na něj v inventáři, zvol <b>Použít</b> a pak klepni na zásuvku.' : 'Zásuvka je zamčená. Má malou klíčovou dírku… klíček bude někde schovaný.');
+    }
     if (!S.flags.drawer) {
       S.flags.drawer = true; save();
       const d = W.parts.drawer; tween(0.5, e => { d.position.x = -0.46 * e; });
@@ -238,6 +251,11 @@ function onTap(x, y) {
   for (const h of hits) {
     if (!h.object.visible) continue;
     const id = h.object.userData.hot;
+    if (mode === 'klic') {                      // použití klíčku
+      mode = null; hud();
+      if (id === 'zasuvka') return unlockDrawer();
+      return say('Tady klíček nepasuje.');
+    }
     if (!id) return mode === 'lupa' ? (mode = null, hud(), say('Pod lupou tu nic zvláštního není.')) : null;
     const hs = HOT[id]; if (!hs) return;
     // z dílny jdou otevřené dveře zpět
@@ -248,8 +266,14 @@ function onTap(x, y) {
     return hs.act();
   }
 }
+function unlockDrawer() {
+  S.flags.drawerUnlocked = true; take('klicek'); clack(true);
+  say('<b>Cvak!</b> Klíček pasuje a zásuvka je odemčená.');
+  tut('unlock');
+  HOT.zasuvka.act();
+}
 // Rozhlížení: táhni prstem (s doběhem), klepnutí = prozkoumat.
-let down = null, lastP = null, vel = 0, dragged = 0;
+let down = null, lastP = null, vel = 0, dragged = 0, lookSum = 0;
 const radPerPx = () => 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect) / innerWidth;
 canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); down = [e.clientX, e.clientY]; lastP = [e.clientX, e.clientY]; vel = 0; dragged = 0; });
 canvas.addEventListener('pointermove', e => {
@@ -259,7 +283,7 @@ canvas.addEventListener('pointermove', e => {
   if (!isCenter() || busy || dragged < 6) return;
   const k = radPerPx();
   lookAt(S.yaw - dx * k, S.pitch + dy * k);
-  vel = -dx * k;
+  vel = -dx * k; lookSum += Math.abs(dx * k); if (lookSum > 0.35) tut('look');
 });
 canvas.addEventListener('pointerup', e => {
   if (down && dragged < 10) onTap(e.clientX, e.clientY);
@@ -347,9 +371,9 @@ const inspector = (() => {
     obj = pivot; sc.add(obj);
     cam.position.set(0, 0, 3.4);
     $('#iTitle').textContent = ITEMS[id].name; $('#iDesc').textContent = ITEMS[id].desc;
-    $('#inspect').classList.remove('hidden'); open = true;
+    $('#inspect').classList.remove('hidden'); open = true; tut('inspect:' + id);
   }
-  function close() { $('#inspect').classList.add('hidden'); open = false; }
+  function close() { $('#inspect').classList.add('hidden'); open = false; tut('inspectClose'); }
   $('#iClose').onclick = close;
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); last = [e.clientX, e.clientY]; moved = 0; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
   cv.addEventListener('pointermove', e => {
@@ -419,6 +443,71 @@ function restore() {
   if (S.uvOn) setUV(true);
 }
 
+// ------------------------------------------------------------------ návod (tutoriál)
+// Krok za krokem naučí ovládání. Úvodní hádanka: klíček od zásuvky je schovaný v punčoše.
+const TUT = [
+  { t: '👆 <b>Rozhlížení</b><br>Přejeď prstem po obrazovce doleva nebo doprava a rozhlédni se po pokoji.', done: e => e === 'look' },
+  { t: '🔍 <b>Přiblížení</b><br>Na co klepneš, k tomu se přiblížíš. Klepni na <b>krb</b>.', target: 'krb', done: e => e === 'close:krb' },
+  { t: '🧦 <b>Hledání</b><br>V jedné z punčoch něco je. Klepni na <b>červenou punčochu</b>.', target: 'puncocha', done: e => e === 'pickup:klicek' },
+  { t: '🎒 <b>Inventář</b><br>Nalezené věci se objeví dole. Klepni na <b>klíček</b> a zvol <b>🔎 Prohlédnout</b>.', el: '#inv', done: e => e === 'inspect:klicek' },
+  { t: '🔄 <b>Prohlížení</b><br>Táhni prstem a klíčkem <b>otáčej</b>, dvěma prsty ho přiblížíš. Co je vyryto na zadní straně visačky? Pak zavři <b>✕</b>.', el: '#iClose', done: e => e === 'inspectClose' },
+  { t: '↩️ <b>Zpět</b><br>Tlačítkem <b>▾ Zpět</b> nahoře se vždy vrátíš doprostřed pokoje.', el: '#back', done: e => e === 'center', skip: () => isCenter() },
+  { t: '🗝️ <b>Použití věci</b><br>Klíček patří ke <b>stolu</b> u okna. Klepni na klíček v inventáři, zvol <b>Použít</b> a pak klepni na <b>zásuvku</b>.', target: 'zasuvka', el: '#inv', done: e => e === 'unlock' },
+];
+if (S.tut !== 'done' && (S.flags.drawer || S.flags.drawerUnlocked)) S.tut = 'done';
+let tutOn = false;
+function tutShow() {
+  const st = TUT[S.tut]; const c = $('#coach');
+  document.querySelectorAll('.pulse').forEach(e => e.classList.remove('pulse'));
+  if (!tutOn || S.tut === 'done' || !st) { c.classList.add('hidden'); document.body.classList.remove('coaching'); return; }
+  if (st.skip && st.skip()) return tut('*skip');
+  c.querySelector('.cstep').textContent = `Návod ${S.tut + 1} / ${TUT.length}`;
+  c.querySelector('.ctext').innerHTML = st.t;
+  c.classList.remove('hidden'); document.body.classList.add('coaching');
+  c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash');
+  if (st.el) document.querySelector(st.el).classList.add('pulse');
+}
+function tut(e) {
+  if (S.tut === 'done') return;
+  const st = TUT[S.tut]; if (!st) return;
+  if (e !== '*skip' && !st.done(e)) return;
+  S.tut++; save();
+  if (S.tut >= TUT.length) {
+    S.tut = 'done'; save(); tutShow();
+    setTimeout(() => panel('Návod hotový 🎉', `<p>Výborně! Teď už umíš všechno, co budeš potřebovat:</p>
+      <ul class="help"><li>👆 přejetím prstu se <b>rozhlížíš</b></li><li>🔍 klepnutím věci <b>přiblížíš</b> a <b>sebereš</b></li>
+      <li>🔄 v inventáři si věc <b>prohlédneš</b> ze všech stran</li><li>🗝️ nebo ji <b>použiješ</b> na něco v pokoji</li><li>↩️ <b>Zpět</b> tě vrátí doprostřed</li></ul>
+      <p>V zásuvce něco leží. A dveře do dílny drží <b>zámek na čtyři číslice</b>. Číslice jsou schované po celém pokoji – hledej pečlivě, otáčej věcmi a dívej se i tam, kam se normálně nedíváš.</p>
+      <p class="muted">Ovládání si kdykoli připomeneš tlačítkem <b>?</b> vpravo nahoře. Hra se ukládá sama.</p>`), 900);
+    return;
+  }
+  tutShow();
+}
+$('#cskip').onclick = () => { if (confirm('Přeskočit návod?')) { S.tut = 'done'; save(); tutShow(); } };
+$('#help').onclick = () => panel('Ovládání', `<ul class="help">
+  <li>👆 <b>Rozhlížení:</b> přejeď prstem doleva / doprava (i nahoru a dolů).</li>
+  <li>🔍 <b>Přiblížení:</b> klepni na nábytek nebo věc. Druhým klepnutím s ní něco uděláš (sebereš, otevřeš…).</li>
+  <li>↩️ <b>Zpět:</b> tlačítko nahoře uprostřed tě vrátí doprostřed pokoje.</li>
+  <li>🎒 <b>Inventář:</b> dole, klepni na věc → <b>Prohlédnout</b> (otáčej prstem, přibliž dvěma prsty, klepni na části) nebo <b>Použít</b> (pak klepni, kde ji chceš použít).</li>
+  <li>💾 Hra se <b>ukládá sama</b> po každém kroku.</li></ul>`);
+// kroužek nad místem, kam se má klepnout
+const ring = $('#ring'), tmpBox = new THREE.Box3(), tmpV = new THREE.Vector3();
+function hotCenter(id) {
+  tmpBox.makeEmpty(); let any = false;
+  scene.traverse(o => { if (o.isMesh && o.visible && o.userData.hot === id && !o.isInstancedMesh) { tmpBox.expandByObject(o); any = true; } });
+  return any ? tmpBox.getCenter(tmpV) : null;
+}
+function updRing() {
+  const st = tutOn && S.tut !== 'done' && TUT[S.tut];
+  const id = st && st.target && !(st.target === 'zasuvka' && mode !== 'klic' && isCenter()) ? st.target : null;
+  let show = false;
+  if (id && !busy && !inspector.isOpen && $('#panel').classList.contains('hidden')) {
+    const c = hotCenter(id);
+    if (c) { c.project(camera); if (c.z < 1 && Math.abs(c.x) < 0.95 && Math.abs(c.y) < 0.95) { show = true; ring.style.left = (c.x + 1) / 2 * innerWidth + 'px'; ring.style.top = (1 - c.y) / 2 * innerHeight + 'px'; } }
+  }
+  ring.classList.toggle('hidden', !show);
+}
+
 // ------------------------------------------------------------------ smyčka
 const clock = new THREE.Clock();
 function loop() {
@@ -431,6 +520,7 @@ function loop() {
   W.anim.forEach(f => f(t, dt));
   if (!down && Math.abs(vel) > 0.0004 && isCenter() && !busy) { lookAt(S.yaw + vel); vel *= 0.9; }
   camera.position.copy(camPos); camera.lookAt(camLook);
+  updRing();
   renderer.render(scene, camera);
   inspector.render();
   requestAnimationFrame(loop);
@@ -448,7 +538,7 @@ $('#start').onclick = async () => {
     try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch (e) { /* nevadí */ }
   }
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* nic */ }
-  if (!hadSave) say('👆 Rozhlížej se přejetím prstu. Klepni na věc, kterou chceš prozkoumat.', 6000);
+  tutOn = true; tutShow();
 };
 // instalace jako aplikace (Android / Chrome)
 let installEvt = null;
@@ -461,5 +551,5 @@ function screenOfHot(id) {
   if (!m) return null; const v = new THREE.Vector3(); m.getWorldPosition(v); v.project(camera);
   return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
 }
-window.__game = { THREE, scene, S, goClose, goCenter, lookAt, onTap, inspector, HOT, camera, W, screenOfHot, get busy() { return busy; } };
+window.__game = { THREE, scene, S, tut, TUT, unlockDrawer, goClose, goCenter, lookAt, onTap, inspector, HOT, camera, W, screenOfHot, get busy() { return busy; } };
 loop();

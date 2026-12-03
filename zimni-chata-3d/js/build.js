@@ -147,8 +147,7 @@ export function buildWorld(scene) {
     const mm = m.clone(); ['map', 'bumpMap', 'roughnessMap'].forEach(k => { mm[k] = m[k].clone(); mm[k].repeat.set(w / 1.05, h / 1.05); mm[k].needsUpdate = true; });
     return box(R1, w, h, d, mm, x, y, z);
   };
-  brick(0.4, 1.15, 0.55, -0.65, 0.575, -2.225); brick(0.4, 1.15, 0.55, 0.65, 0.575, -2.225);
-  brick(0.9, 0.29, 0.55, 0, 1.005, -2.225);
+  [brick(0.4, 1.15, 0.55, -0.65, 0.575, -2.225), brick(0.4, 1.15, 0.55, 0.65, 0.575, -2.225), brick(0.9, 0.29, 0.55, 0, 1.005, -2.225)].forEach(m => hot(m, 'krb'));
   box(R1, 2.0, 0.06, 0.6, mat({ map: T.plaster('#57514b', [2, 1]), bump: 2, roughness: 0.55 }), 0, 0.03, -1.7, 0.01);
   const soot = pbr('brick', [1, 1], { color: '#3a2a24' });
   brick(0.9, 0.86, 0.04, 0, 0.43, -2.48, soot); brick(0.04, 0.86, 0.5, -0.43, 0.43, -2.2, soot); brick(0.04, 0.86, 0.5, 0.43, 0.43, -2.2, soot);
@@ -179,8 +178,12 @@ export function buildWorld(scene) {
   [[-0.45, mat({ map: T.fabric('#8e1a22'), bump: 3, roughness: 1 })], [0.4, mat({ map: T.fabric('#1f5233'), bump: 3, roughness: 1 })]].forEach(([x, m]) => {
     const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(0.1, 0); s.lineTo(0.1, -0.2); s.quadraticCurveTo(0.12, -0.27, 0.2, -0.27); s.quadraticCurveTo(0.24, -0.33, 0.16, -0.34); s.lineTo(0.03, -0.33); s.quadraticCurveTo(-0.01, -0.3, 0, -0.22); s.lineTo(0, 0);
     const st = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.04, bevelEnabled: false }), m); st.position.set(x - 0.05, 1.12, -1.84); R1.add(st);
-    box(R1, 0.12, 0.05, 0.05, MAT.white, x, 1.12, -1.82);
+    const cuff = box(R1, 0.12, 0.05, 0.05, mat({ map: T.fabric('#eee8dc'), bump: 3, roughness: 1 }), x, 1.12, -1.82);
+    hot(st, x < 0 ? 'puncocha' : 'puncocha2'); hot(cuff, x < 0 ? 'puncocha' : 'puncocha2');
   });
+  // klíček schovaný v červené punčoše (vykukuje jen očko)
+  const keyRoom = makeKey(); keyRoom.scale.setScalar(0.7); keyRoom.position.set(-0.45, 1.16, -1.83); keyRoom.rotation.set(0, 0, Math.PI / 2 + 0.2); R1.add(keyRoom);
+  hot(keyRoom, 'puncocha'); W.parts.keyRoom = keyRoom;
   // svíčky
   [-0.8, -0.65].forEach((x, i) => {
     cyl(R1, 0.025, 0.025, 0.16 - i * 0.04, MAT.cream, x, 1.23 + (0.16 - i * 0.04) / 2, -2.05);
@@ -198,54 +201,89 @@ export function buildWorld(scene) {
   // květináč a kmen
   cyl(tree, 0.2, 0.15, 0.3, mat({ color: '#7a2f22', roughness: 0.6, bump: 0 }), 0, 0.15, 0, 28);
   cyl(tree, 0.04, 0.07, 2.0, mat({ map: T.wood('#4a2e1c'), roughness: 1 }), 0, 1.15, 0);
-  // větvičky = karty s jehličím (InstancedMesh, s průhledností)
-  const needleTex = T.canvasTex(256, 128, (g, w, h) => {
+  // Jedle: přesleny větví, každá větev = tenká větvička + desítky drobných jehličnatých výhonků (InstancedMesh).
+  const frondTex = T.canvasTex(256, 256, (g, w, h) => {
     g.clearRect(0, 0, w, h);
-    g.strokeStyle = '#3b2a1a'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, h / 2); g.quadraticCurveTo(w / 2, h / 2 - 4, w, h / 2 + 2); g.stroke();
-    for (let i = 0; i < 520; i++) {
-      const x = T.rnd() * w * 0.97, side = T.rnd() < 0.5 ? -1 : 1, len = (10 + T.rnd() * 22) * (1 - x / w * 0.45), a = (0.5 + T.rnd() * 0.6) * side;
-      const l = 14 + T.rnd() * 22; g.strokeStyle = `hsl(${135 + T.rnd() * 25},${35 + T.rnd() * 25}%,${l}%)`; g.lineWidth = 1.6 + T.rnd();
-      const y0 = h / 2 + (T.rnd() - 0.5) * 4; g.beginPath(); g.moveTo(x, y0); g.lineTo(x + Math.cos(a) * len * 0.6, y0 + Math.sin(a) * len); g.stroke();
+    const cy = h / 2;
+    g.strokeStyle = '#4a3420'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, cy); g.lineTo(w * 0.95, cy); g.stroke();
+    for (let i = 0; i < 900; i++) {
+      const x = 4 + T.rnd() * w * 0.9, side = T.rnd() < 0.5 ? -1 : 1, taper = 1 - x / w * 0.55;
+      const len = (26 + T.rnd() * 40) * taper, ang = (0.55 + T.rnd() * 0.5);
+      const x2 = x + Math.cos(ang) * len * 0.55, y2 = cy + side * Math.sin(ang) * len;
+      const gr = g.createLinearGradient(x, cy, x2, y2);
+      const hue = 128 + T.rnd() * 22, sat = 30 + T.rnd() * 25, l = 12 + T.rnd() * 14;
+      gr.addColorStop(0, `hsl(${hue},${sat}%,${l}%)`); gr.addColorStop(1, `hsl(${hue + 6},${sat + 10}%,${l + 16 + T.rnd() * 14}%)`);
+      g.strokeStyle = gr; g.lineWidth = 2.2 + T.rnd() * 1.4; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x, cy + side * 2); g.lineTo(x2, y2); g.stroke();
     }
   });
-  needleTex.wrapS = needleTex.wrapT = THREE.ClampToEdgeWrapping;
-  const needleM = new THREE.MeshStandardMaterial({ map: needleTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
-  const cardG = new THREE.PlaneGeometry(1, 0.42); cardG.translate(0.5, 0, 0);
-  const cards = [], top = 2.12;
-  const R = y => 0.78 * Math.pow((top - y) / (top - 0.38), 0.95) + 0.04;
-  for (let y = 0.38; y < top - 0.05; y += 0.035) {
-    const n = Math.max(4, Math.round(R(y) * 26));
-    for (let k = 0; k < n; k++) cards.push([y + (T.rnd() - 0.5) * 0.03, (k + T.rnd() * 0.8) / n * Math.PI * 2, R(y) * (0.75 + T.rnd() * 0.35)]);
+  frondTex.wrapS = frondTex.wrapT = THREE.ClampToEdgeWrapping;
+  const frondM = new THREE.MeshStandardMaterial({ map: frondTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 });
+  const frondG = new THREE.PlaneGeometry(1, 1); frondG.translate(0.5, 0, 0);
+  const twigM = mat({ color: '#3e2a1a', roughness: 1 });
+  const fr = [], twigs = [], tips = [];
+  const top = 2.15, base = 0.42;
+  const R = y => 0.82 * Math.pow((top - y) / (top - base), 1.05) + 0.06;
+  const X = V => V.clone().normalize();
+  for (let y = base, wi = 0; y < top - 0.08; y += 0.105 - (y - base) * 0.02, wi++) {
+    const nb = y > 1.85 ? 6 : y > 1.3 ? 9 : 12, L0 = R(y);
+    for (let k = 0; k < nb; k++) {
+      const a = (k + (wi % 2) * 0.5 + (T.rnd() - 0.5) * 0.3) / nb * Math.PI * 2, L = L0 * (0.85 + T.rnd() * 0.25);
+      const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), side = new THREE.Vector3(-dir.z, 0, dir.x);
+      const droop = 0.18 + T.rnd() * 0.1;
+      const P = t => new THREE.Vector3(dir.x * L * t, y - droop * L * t * t + 0.06 * L * t * t * t * 2, dir.z * L * t);
+      twigs.push([P(0), P(1)]);
+      const n = Math.max(6, Math.round(L / 0.03));
+      for (let i = 1; i <= n; i++) {
+        const t = 0.12 + 0.88 * i / n, p = P(t), tang = X(P(Math.min(1, t + 0.02)).sub(P(t - 0.02)));
+        const sz = (0.09 + 0.14 * (1 - t * 0.6)) * (0.8 + T.rnd() * 0.4) * Math.min(1, L / 0.5 + 0.35);
+        for (const sgn of [-1, 1]) {
+          const fd = X(tang.clone().multiplyScalar(0.8).add(side.clone().multiplyScalar(sgn * (0.7 + T.rnd() * 0.3))).add(new THREE.Vector3(0, -0.12 - T.rnd() * 0.15, 0)));
+          fr.push([p, fd, sz, T.rnd() * 1.2 - 0.6 + (sgn > 0 ? 0 : Math.PI), y]);
+        }
+        if (T.rnd() < 0.5) fr.push([p, X(tang.clone().add(new THREE.Vector3(0, 0.35, 0))), sz * 0.8, T.rnd() * 3, y]);   // výhonek nahoru
+      }
+      fr.push([P(1), tang0(P), 0.17 * Math.min(1, L / 0.4 + 0.4), T.rnd() * 3, y]);                                     // špička větve
+      tips.push({ p: P(0.96).add(dir.clone().multiplyScalar(0.05)), y });
+    }
+    // výplň u kmene, aby nebylo vidět skrz
+    for (let k = 0; k < 16; k++) { const a = T.rnd() * Math.PI * 2; fr.push([new THREE.Vector3(0, y + T.rnd() * 0.1, 0), new THREE.Vector3(Math.cos(a), -0.15, Math.sin(a)).normalize(), L0 * 0.75, T.rnd() * 3, y, 0.5]); }
   }
-  const needles = new THREE.InstancedMesh(cardG, needleM, cards.length);
-  const dm = new THREE.Object3D();
-  cards.forEach(([y, a, len], i) => {
-    dm.position.set(0, y, 0); dm.rotation.set(0, 0, 0);
-    dm.rotateY(a); dm.rotateZ(-0.35 - T.rnd() * 0.25); dm.rotateX((T.rnd() - 0.5) * 1.6);
-    dm.scale.set(len, len * 0.9, 1); dm.updateMatrix(); needles.setMatrixAt(i, dm.matrix);
-    const c = new THREE.Color().setHSL(0.36 + (T.rnd() - 0.5) * 0.03, 0.4, 0.42 + T.rnd() * 0.25); needles.setColorAt(i, c);
+  function tang0(P) { return X(P(1).sub(P(0.95))); }
+  // vršek
+  for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2; fr.push([new THREE.Vector3(0, top - 0.12, 0), new THREE.Vector3(Math.cos(a) * 0.6, 0.8, Math.sin(a) * 0.6).normalize(), 0.16, k, top]); }
+  fr.push([new THREE.Vector3(0, top - 0.15, 0), new THREE.Vector3(0, 1, 0), 0.2, 0, top]);
+  const fronds = new THREE.InstancedMesh(frondG, frondM, fr.length);
+  const dm = new THREE.Object3D(), X0 = new THREE.Vector3(1, 0, 0), col = new THREE.Color();
+  fr.forEach(([p, d, sz, roll, yy, dark], i) => {
+    dm.position.copy(p); dm.quaternion.setFromUnitVectors(X0, d); dm.rotateX(roll); dm.scale.set(sz, sz * 0.62, 1); dm.updateMatrix();
+    fronds.setMatrixAt(i, dm.matrix);
+    col.setHSL(0.37 + (T.rnd() - 0.5) * 0.03, 0.3, (dark || 1) * (0.3 + T.rnd() * 0.22) * (0.9 + (yy - base) * 0.1)); fronds.setColorAt(i, col);
   });
-  tree.add(needles);
-  const coreM = mat({ color: '#0d2416', roughness: 1, bump: 0 });
-  const core = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.65, 18), coreM); core.position.y = 1.22; tree.add(core);
-  // ozdoby: lesklé koule
+  tree.add(fronds);
+  const twigG = new THREE.CylinderGeometry(0.004, 0.012, 1, 5); twigG.translate(0, 0.5, 0); twigG.rotateZ(-Math.PI / 2);
+  const tw = new THREE.InstancedMesh(twigG, twigM, twigs.length);
+  twigs.forEach(([a0, a1], i) => { const d = a1.clone().sub(a0); dm.position.copy(a0); dm.quaternion.setFromUnitVectors(X0, d.clone().normalize()); dm.scale.set(d.length(), 1, 1); dm.updateMatrix(); tw.setMatrixAt(i, dm.matrix); });
+  tree.add(tw);
+  // ozdoby: lesklé koule visí z konců větví
   const balls = ['#a8141d', '#c9a14a', '#a8141d', '#e8e2d4', '#1d3f8a'];
-  for (let i = 0; i < 22; i++) {
-    const y = 0.5 + T.rnd() * 1.4, a = T.rnd() * Math.PI * 2, rr = R(y) * 0.82;
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.032 + T.rnd() * 0.012, 18, 14), new THREE.MeshStandardMaterial({ color: balls[i % 5], metalness: 0.8, roughness: 0.18 }));
-    b.position.set(Math.cos(a) * rr, y - 0.04, Math.sin(a) * rr); tree.add(b);
-  }
-  // světýlka s jemnou září
-  const glowTex = T.canvasTex(64, 64, (g, w) => { const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); });
-  const bulbCols = ['#ffd27a', '#ffcf6a', '#fff0c0'];
-  for (let i = 0; i < 46; i++) {
-    const y = 0.5 + (i / 46) * 1.55 + (T.rnd() - 0.5) * 0.05, a = i * 2.4 + T.rnd() * 0.4, rr = R(y) * 0.88;
-    const p = new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr), c = bulbCols[i % 3];
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), new THREE.MeshBasicMaterial({ color: c })); b.position.copy(p); tree.add(b);
-    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.7 }));
+  const shuffled = tips.slice().sort(() => T.rnd() - 0.5);
+  shuffled.slice(0, 26).forEach((tp, i) => {
+    const r = 0.028 + T.rnd() * 0.014 - (tp.y > 1.7 ? 0.008 : 0);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshStandardMaterial({ color: balls[i % 5], metalness: 0.85, roughness: 0.15 }));
+    b.position.copy(tp.p).add(new THREE.Vector3(0, -0.05 - r, 0)); tree.add(b);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.3, r * 0.3, r * 0.4, 8), MAT.brass); cap.position.copy(b.position).add(new THREE.Vector3(0, r, 0)); tree.add(cap);
+  });
+  // světýlka s jemnou září, rozmístěná po větvích
+  const glowTex = T.canvasTex(64, 64, (g, w) => { const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.2, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); });
+  const bulbCols = ['#ffcf7a', '#ffd890', '#fff0c8'];
+  shuffled.slice(26).concat(shuffled.slice(0, 20)).forEach((tp, i) => {
+    const f = 0.8 + T.rnd() * 0.22, p = new THREE.Vector3(tp.p.x * f, tp.p.y + 0.03, tp.p.z * f); const c = bulbCols[i % 3];
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), new THREE.MeshBasicMaterial({ color: c })); b.position.copy(p); tree.add(b);
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55 }));
     gl.scale.setScalar(0.09); gl.position.copy(p); gl.raycast = () => {}; tree.add(gl);
-  }
-  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), new THREE.MeshStandardMaterial({ color: '#e8c25a', metalness: 0.9, roughness: 0.25, emissive: '#6a4a10' })); star.position.y = 2.2; tree.add(star);
+  });
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), new THREE.MeshStandardMaterial({ color: '#e8c25a', metalness: 0.9, roughness: 0.25, emissive: '#6a4a10' })); star.position.y = 2.24; tree.add(star);
   W.anim.push(t => { star.rotation.y = t * 0.6; });
   const treeL = new THREE.PointLight('#ffd27a', 1.2, 3, 1.5); treeL.position.set(0, 1.3, 0.3); tree.add(treeL); W.lights.push(treeL);
   [[-0.45, 0.1, 0.35, 0.22, '#b3202a'], [0.35, 0.09, 0.45, 0.18, '#2a5a9a'], [0.1, 0.07, 0.55, 0.14, '#2a7a44']].forEach(([x, y, z, s, c]) => {
@@ -535,6 +573,22 @@ export function makeNote() {
   const g = new THREE.Group();
   const p = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.09), new THREE.MeshStandardMaterial({ map: T.textTex(['_ _ _ 9'], { w: 512, h: 320, font: 'bold 90px Georgia', border: '#b8a070' }), side: THREE.DoubleSide, roughness: 0.9 }));
   g.add(p); return g;
+}
+
+// Malý mosazný klíček s dřevěnou visačkou (na zadní straně vyryto, kam patří).
+export function makeKey() {
+  const g = new THREE.Group();
+  const brass = new THREE.MeshStandardMaterial({ color: '#c9a14a', metalness: 0.9, roughness: 0.3 });
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.006, 10, 28), brass); bow.position.x = -0.035; g.add(bow);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.07, 10), brass); shaft.rotation.z = Math.PI / 2; shaft.position.x = 0.02; g.add(shaft);
+  for (const [x, h] of [[0.045, 0.016], [0.035, 0.011], [0.05, 0.008]]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.006, h, 0.003), brass); t.position.set(x, -h / 2, 0); g.add(t); }
+  const string = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0012, 6, 20), new THREE.MeshStandardMaterial({ color: '#b8a888', roughness: 1 })); string.position.set(-0.06, -0.012, 0); g.add(string);
+  const tagG = new THREE.Group(); tagG.position.set(-0.085, -0.045, 0); tagG.rotation.z = 0.35; g.add(tagG);
+  const tagWood = new THREE.MeshStandardMaterial({ map: T.wood('#b88a56'), roughness: 0.8 });
+  tagG.add(new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.05, 0.003), tagWood));
+  const face = (txt, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.032, 0.048), new THREE.MeshStandardMaterial({ map: T.textTex(txt, { w: 256, h: 384, bg: '#c49564', color: '#3a200c', font: 'bold 70px Georgia' }), roughness: 0.8 })); m.position.z = z; m.rotation.y = ry; tagG.add(m); m.userData.part = 'tag'; };
+  face(['✦'], 0.0016, 0); face(['STŮL', '↓'], -0.0016, Math.PI);
+  return g;
 }
 
 // Tajná krabička: tři šoupátka, která jdou posunout jen ve správném pořadí.
